@@ -20,13 +20,11 @@ import Synchronization
 public final class ConstantSwitcher: FeatureSwitcher {
 	let states = Mutex<[String: any FeatureState]>([:])
 
-	#if DEBUG
 	private let isOverridable: Bool
 
 	internal init(overridable: Bool) {
 		self.isOverridable = overridable
 	}
-	#endif
 
 	public convenience init() {
 		self.init(overridable: false)
