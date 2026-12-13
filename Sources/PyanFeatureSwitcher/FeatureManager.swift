@@ -28,7 +28,7 @@ import Logging
 /// ```
 ///
 /// > Important: Call ``bootstrap()`` exactly once before querying state.
-/// Requesting a feature state before bootstrap will cause a `precondition`failure.
+/// Requesting a feature state before bootstrap will cause a `precondition` failure.
 @Observable
 public final class FeatureManager: Sendable {
 	@ObservationIgnored
@@ -40,10 +40,10 @@ public final class FeatureManager: Sendable {
 	/// The switcher responsible for resolving each registered feature's state during ``bootstrap()``.
 	internal let switcher: FeatureSwitcher
 
-	/// Indicates if this manager ready to use.
+	/// Indicates whether this manager is ready to use.
 	@MainActor public var isReady: Bool = false
-	/// Copy the ``isReady`` property but let us access it from outside the main thread safely and quickly.
-	/// The duplication allow us to ensure both observability and fast thread-safety, the cost is worthing it.
+	/// Mirrors ``isReady`` so it can be read safely and quickly from outside the main thread.
+	/// The duplication ensures both observability and fast thread-safety; the cost is worth it.
 	private let __isReady: Atomic<Bool> = .init(false)
 
 	/// Creates a manager that will use the given switcher to resolve feature states.
@@ -87,7 +87,7 @@ public final class FeatureManager: Sendable {
 		return self
 	}
 
-	/// Returns the resolved state of the given feature, or `nil` if unknown.
+	/// Returns the resolved state of the given feature, or its state's default if the switcher resolved none.
 	/// - Parameter feature: The ``Feature`` type to query.
 	/// - Returns: The resolved state, or the default one.
 	public func state<F: Feature>(of feature: F.Type) -> F.State {
@@ -110,11 +110,11 @@ extension FeatureManager {
 	/// Lightweight log metadata containing each registered feature and its current state identifier.
 	///
 	/// Each entry maps a feature's ``Feature/identifier`` to the resolved state's
-	/// ``FeatureState/identifier``, or `"<unknown>"` when the manager has not yet
-	/// been bootstrapped.
+	/// ``FeatureState/identifier``, `"<none>"` when the switcher resolved no state for it,
+	/// or `"<unknown>"` when the manager has not yet been bootstrapped.
 	///
 	/// > Info: Logging those metadata in a background thread at the same time the manager is being
-	/// boostrapped on the main thread is undefined behavior.
+	/// bootstrapped on the main thread is undefined behavior.
 	public var logMetadata: Logger.Metadata {
 		let isReady = __isReady.load(ordering: .acquiring)
 		var metaFeatures: Logger.Metadata = [:]
@@ -136,10 +136,11 @@ extension FeatureManager {
 	/// - `isReady` – Whether ``bootstrap()`` has been called.
 	/// - `switcher` – The concrete switcher type and its own ``FeatureSwitcher/logMetadata``.
 	/// - `features` – Each registered feature's ``Feature/identifier`` mapped to
-	///   its resolved ``FeatureState/identifier``, or `"<unknown>"` before bootstrapping.
+	///   its resolved ``FeatureState/identifier``, `"<none>"` when the switcher resolved
+	///   no state for it, or `"<unknown>"` before bootstrapping.
 	///
 	/// > Info: Logging those metadata in a background thread at the same time the manager is being
-	/// boostrapped on the main thread is undefined behavior.
+	/// bootstrapped on the main thread is undefined behavior.
 	public var logCompleteMetadata: Logger.Metadata {
 		var metadata: Logger.Metadata = [
 			"isReady": __isReady.load(ordering: .acquiring) ? "true" : "false"

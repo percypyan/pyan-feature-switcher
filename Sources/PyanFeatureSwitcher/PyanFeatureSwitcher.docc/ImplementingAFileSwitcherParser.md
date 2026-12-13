@@ -15,7 +15,7 @@ binary layout — by implementing this protocol.
 ``FileSwitcherParser`` has a single requirement:
 
 ```swift
-public protocol FileSwitcherParser {
+public protocol FileSwitcherParser: Sendable {
     func extractStateDescription(
         from data: Data,
         for features: [any Feature.Type],
@@ -86,7 +86,7 @@ When you do support them, keep these rules in mind:
 
 ## Error Handling
 
-The protocol defines two standard errors via
+The library defines two standard errors in
 ``FileSwitcherParserError``:
 
 - ``FileSwitcherParserError/invalidData`` — the raw bytes could not be

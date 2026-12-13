@@ -28,7 +28,7 @@ enum OnboardingFlow: Feature {
 }
 ```
 
-If you want to reuse and existing enum, you can also use `typealias`:
+If you want to reuse an existing enum, you can also use `typealias`:
 
 ```swift
 enum OnboardingVariant: String, FeatureState { /* ... */ }
@@ -47,10 +47,10 @@ can explicitly define a default state for a feature.
 enum OnboardingFlow: Feature {
     enum State: String, FeatureState {
         case classic // Implicitly used
-		case redesigned
+        case redesigned
         case experimental
 
-        // Explicits the default to use
+        // Explicitly sets the default
         static let `default`: Self = .redesigned
     }
 }
@@ -95,8 +95,8 @@ let switcher = FileSwitcher.propertyList(path: path)
 The plist can contain constant values, randomized distributions,
 and filter branches (e.g. per build configuration).
 
-> info: Behind the hood, ``FileSwitcher`` uses ``ConstantSwitcher`` and
-``RandomSwitcher`` to handle different configuration.
+> info: Under the hood, ``FileSwitcher`` uses ``ConstantSwitcher`` and
+``RandomSwitcher`` to handle different configurations.
 
 #### Using LocalFileSwitcherLoader
 
@@ -111,7 +111,6 @@ a fixed URL, ignoring filters.
 let loader = LocalFileSwitcherLoader(
     path: Bundle.main.url(forResource: "Features", withExtension: "plist")!
 )
-}
 ```
 
 - **Factory** — ``LocalFileSwitcherLoader/init(factory:)`` receives
@@ -133,7 +132,7 @@ let loader = LocalFileSwitcherLoader { filters in
 #### Custom `FileSwitcherLoader` and `FileSwitcherParser`
 
 You can implement custom ``FileSwitcherLoader`` and ``FileSwitcherParser`` (or
-use third-party ones) to load states from different sources and format. For
+use third-party ones) to load states from different sources and formats. For
 example, you could define `RemoteFileSwitcherLoader` and
 `JSONFileSwitcherParser` to handle a JSON file served over the internet.
 
@@ -158,12 +157,12 @@ Or equivalently, using the extensions:
 ```swift
 let switcher = ConstantSwitcher() // Has priority
     .constant(DarkMode.self, enabled: true)
-	.multiplex(FileSwitcher.propertyList(path: fileURL))
+    .multiplex(FileSwitcher.propertyList(path: fileURL))
 ```
 
 ## Bootstrapping the Manager
 
-Every manager needs to be booststraped once and only once. This
+Every manager needs to be bootstrapped once and only once. This
 will trigger the effective setting of a state of each registered feature
 using its switcher.
 

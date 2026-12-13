@@ -15,7 +15,7 @@ shows how to implement your own ``FeatureSwitcher``.
 ``FeatureSwitcher`` has two requirements:
 
 ```swift
-public protocol FeatureSwitcher {
+public protocol FeatureSwitcher: Sendable {
     func generateState(
         for features: [any Feature.Type]
     ) async throws -> [String: any FeatureState]
@@ -39,8 +39,8 @@ types and must return a dictionary that maps each feature's
   the feature's associated `State` enum. Use `Feature.stateType` and
   its `allCases` to look up valid values.
 - **Omitting a feature is allowed.** If you don't return a key for a
-  given feature, ``FeatureManager/state(of:)`` will return a
-  value default for it.
+  given feature, ``FeatureManager/state(of:)`` will return its
+  state's default.
 
 ## Example: Remote Configuration Switcher
 
@@ -106,10 +106,12 @@ against your data source.
 
 ``FeatureSwitcher`` exposes a ``FeatureSwitcher/logMetadata``
 property that ``FeatureManager`` includes in its own
-``FeatureManager/logMetadata``. Override it to surface
+``FeatureManager/logCompleteMetadata``. Override it to surface
 configuration details useful for diagnostics:
 
 ```swift
+import Logging
+
 struct RemoteSwitcher: FeatureSwitcher {
     let url: URL
     // ...

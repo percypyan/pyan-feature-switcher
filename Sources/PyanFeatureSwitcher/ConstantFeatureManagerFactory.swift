@@ -53,8 +53,9 @@ public final class ConstantFeatureManagerFactory {
 
 	/// Pins a feature to the given state.
 	///
-	/// If the same feature type is added more than once, the most recent
-	/// state wins.
+	/// Pinning a feature that already has a state triggers an assertion failure
+	/// in Debug builds and keeps the first state in Release builds. With
+	/// `isOverridable: true` (Debug only), the most recent state wins instead.
 	///
 	/// - Parameters:
 	///   - featureType: The ``Feature`` type to configure.

@@ -14,7 +14,7 @@ an encrypted store, or any other source by implementing this protocol.
 ``FileSwitcherLoader`` has a single requirement:
 
 ```swift
-public protocol FileSwitcherLoader {
+public protocol FileSwitcherLoader: Sendable {
     func loadData(filters: Set<String>) async throws -> Data
 }
 ```

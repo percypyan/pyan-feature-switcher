@@ -19,7 +19,7 @@ database, CloudKit, or a custom file — implement your own cache.
 ``SwitcherCache`` has two requirements:
 
 ```swift
-public protocol SwitcherCache {
+public protocol SwitcherCache: Sendable {
     func persist(_ value: any FeatureState, key type: any Feature.Type, with filters: Set<String>)
     func load(for type: any Feature.Type, with filters: Set<String>) -> (any FeatureState)?
 }

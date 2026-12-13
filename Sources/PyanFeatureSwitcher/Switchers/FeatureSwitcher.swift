@@ -30,7 +30,7 @@ public protocol FeatureSwitcher: Sendable {
 	/// Structured metadata describing this switcher's configuration.
 	///
 	/// ``FeatureManager`` includes this metadata in its own
-	/// ``FeatureManager/logMetadata`` so that a single dictionary
+	/// ``FeatureManager/logCompleteMetadata`` so that a single dictionary
 	/// captures the full feature-flag setup for logging or diagnostics.
 	///
 	/// The default implementation returns an empty dictionary.
