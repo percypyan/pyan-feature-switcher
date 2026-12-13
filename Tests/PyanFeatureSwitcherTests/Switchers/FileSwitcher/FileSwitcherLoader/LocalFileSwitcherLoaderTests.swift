@@ -28,12 +28,12 @@ struct LocalFileSwitcherLoaderTests {
 	}
 
 	@Test("throws when file does not exist")
-	func throwsForMissingFile() async {
+	func throwsForMissingFile() {
 		let url = URL(fileURLWithPath: "/nonexistent/path/file.plist")
 		let loader = LocalFileSwitcherLoader(path: url)
 
-		await #expect(throws: (any Error).self) {
-			_ = try await loader.loadData(filters: [])
+		#expect(throws: (any Error).self) {
+			_ = try loader.loadData(filters: [])
 		}
 	}
 }
