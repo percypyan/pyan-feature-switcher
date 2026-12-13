@@ -7,7 +7,24 @@
 
 import Testing
 import Foundation
-import PyanFeatureSwitcher
+@testable import PyanFeatureSwitcher
+
+private func makeFileSwitcher(
+	parsing descriptions: [String: FeatureStateDescription],
+	filters: Set<String> = [],
+	cache: SwitcherCache,
+	randomValue: Double = 0.5,
+	loader: FileSwitcherLoader = StubFileSwitcherLoader()
+) throws -> FileSwitcher {
+	let parser = MockFileSwitcherParser()
+	parser.result = .success(descriptions)
+	return FileSwitcher(
+		loader: loader,
+		parser: parser,
+		options: try FileSwitcher.Options(filters: filters, cache: cache),
+		randomGenerator: { _ in randomValue }
+	)
+}
 
 @Suite("FileSwitcher")
 struct FileSwitcherTests {
@@ -61,6 +78,87 @@ struct FileSwitcherTests {
 
 			#expect(states["UseOnboarding"] is BooleanState)
 			#expect(states["ProfilePosition"] is ProfilePosition.State)
+		}
+
+		@Test("keeps a randomized state on the next launch under the same filters")
+		func keepsRandomizedStateUnderSameFilters() async throws {
+			let cache = InMemorySwitcherCache()
+			_ = try await makeFileSwitcher(
+				parsing: ["UseOnboarding": .randomized(["enabled": 0.5, "disabled": 0.5])],
+				filters: ["Debug"],
+				cache: cache,
+				randomValue: 0.1
+			).generateState(for: [UseOnboarding.self])
+			let nextLaunch = try makeFileSwitcher(
+				parsing: ["UseOnboarding": .randomized(["enabled": 0.5, "disabled": 0.5])],
+				filters: ["Debug"],
+				cache: cache,
+				randomValue: 0.9
+			)
+
+			let states = try await nextLaunch.generateState(for: [UseOnboarding.self])
+
+			#expect(states["UseOnboarding"] as? BooleanState == .enabled)
+		}
+
+		@Test("draws a randomized state again under another filter set")
+		func drawsRandomizedStateAgainUnderOtherFilters() async throws {
+			let cache = InMemorySwitcherCache()
+			_ = try await makeFileSwitcher(
+				parsing: ["UseOnboarding": .randomized(["enabled": 0.5, "disabled": 0.5])],
+				filters: ["Debug"],
+				cache: cache,
+				randomValue: 0.1
+			).generateState(for: [UseOnboarding.self])
+			let releaseSwitcher = try makeFileSwitcher(
+				parsing: ["UseOnboarding": .randomized(["enabled": 0.5, "disabled": 0.5])],
+				filters: ["Release"],
+				cache: cache,
+				randomValue: 0.9
+			)
+
+			let states = try await releaseSwitcher.generateState(for: [UseOnboarding.self])
+
+			#expect(states["UseOnboarding"] as? BooleanState == .disabled)
+		}
+
+		@Test("draws a fresh state when a constant feature becomes randomized")
+		func drawsFreshStateWhenConstantBecomesRandomized() async throws {
+			let cache = InMemorySwitcherCache()
+			_ = try await makeFileSwitcher(
+				parsing: ["UseOnboarding": .constant("enabled")],
+				filters: [],
+				cache: cache
+			).generateState(for: [UseOnboarding.self])
+			let randomizedSwitcher = try makeFileSwitcher(
+				parsing: ["UseOnboarding": .randomized(["enabled": 0.5, "disabled": 0.5])],
+				filters: [],
+				cache: cache,
+				randomValue: 0.9
+			)
+
+			let states = try await randomizedSwitcher.generateState(for: [UseOnboarding.self])
+
+			#expect(states["UseOnboarding"] as? BooleanState == .disabled)
+		}
+	}
+
+	// MARK: - Unconfigured features
+
+	@Suite("Unconfigured features")
+	struct UnconfiguredFeatureTests {
+
+		@Test("resolves no state for a feature absent from the file")
+		func resolvesNoStateForAbsentFeature() async throws {
+			let switcher = try makeFileSwitcher(
+				parsing: [:],
+				cache: InMemorySwitcherCache(),
+				randomValue: 0.1
+			)
+
+			let states = try await switcher.generateState(for: [UseOnboarding.self])
+
+			#expect(states["UseOnboarding"] == nil)
 		}
 	}
 
@@ -203,6 +301,47 @@ struct FileSwitcherTests {
 
 			#expect(states["UseOnboarding"] as? BooleanState == .enabled)
 			#expect(states["ProfilePosition"] == nil)
+		}
+
+		@Test("restores the constant state resolved on the last successful load")
+		func restoresConstantStateFromLastLoad() async throws {
+			let cache = InMemorySwitcherCache()
+			_ = try await makeFileSwitcher(
+				parsing: ["ProfilePosition": .constant("middle")],
+				filters: ["Debug"],
+				cache: cache
+			).generateState(for: [ProfilePosition.self])
+			let failingSwitcher = try makeFileSwitcher(
+				parsing: [:],
+				filters: ["Debug"],
+				cache: cache,
+				loader: FailingFileSwitcherLoader()
+			)
+
+			let states = try await failingSwitcher.generateState(for: [ProfilePosition.self])
+
+			#expect(states["ProfilePosition"] as? ProfilePosition.State == .middle)
+		}
+
+		@Test("restores the randomized state drawn on the last successful load")
+		func restoresRandomizedStateFromLastLoad() async throws {
+			let cache = InMemorySwitcherCache()
+			_ = try await makeFileSwitcher(
+				parsing: ["ProfilePosition": .randomized(["top": 0.2, "middle": 0.2, "bottom": 0.6])],
+				filters: ["Debug"],
+				cache: cache,
+				randomValue: 0.9
+			).generateState(for: [ProfilePosition.self])
+			let failingSwitcher = try makeFileSwitcher(
+				parsing: [:],
+				filters: ["Debug"],
+				cache: cache,
+				loader: FailingFileSwitcherLoader()
+			)
+
+			let states = try await failingSwitcher.generateState(for: [ProfilePosition.self])
+
+			#expect(states["ProfilePosition"] as? ProfilePosition.State == .bottom)
 		}
 	}
 

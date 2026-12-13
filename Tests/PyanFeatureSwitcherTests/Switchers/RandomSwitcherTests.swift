@@ -242,4 +242,17 @@ struct RandomSwitcherTests {
 		// ProfilePosition is now also cached
 		#expect(cache.load(for: ProfilePosition.self) as? ProfilePosition.State == .top)
 	}
+
+	@Test("public initializer reads states persisted without filters")
+	func publicInitializerReadsFilterFreeStates() async throws {
+		let cache = InMemorySwitcherCache()
+		cache.persist(ProfilePosition.State.middle, key: ProfilePosition.self)
+		// A fresh draw can never pick .middle
+		let switcher = RandomSwitcher(cache: cache)
+			.probabilities(for: ProfilePosition.self, [.top: 0.5, .bottom: 0.5])
+
+		let states = switcher.generateState(for: [ProfilePosition.self])
+
+		#expect(states["ProfilePosition"] as? ProfilePosition.State == .middle)
+	}
 }

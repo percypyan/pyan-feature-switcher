@@ -44,9 +44,13 @@ Use the filter-free variants when your switcher does not use filters.
 
 Filters allow the same feature to have **different cached values**
 depending on the active context. For example, a ``FileSwitcher``
-configured with `"Debug"` filters will persist and load states under a
-key that includes `"Debug"`, keeping them separate from `"Release"`
-states.
+configured with the `"Debug"` filter persists every state it resolves
+under `["Debug"]`, keeping them separate from `"Release"` states, and
+loads them back when its file fails to load. It also persists its
+random assignments under `["Debug", "$random"]`: the reserved
+`"$random"` filter keeps them apart from those recovery entries. A
+standalone ``RandomSwitcher`` persists and loads its assignments with
+no filters.
 
 When building your cache key, incorporate the filters so that
 different filter sets never collide:

@@ -219,9 +219,14 @@ have different cached states depending on the active context
 (e.g. `"Debug"` vs `"Release"`). When no filters are provided the
 convenience overloads default to an empty set.
 
-``FileSwitcher`` automatically forwards its ``FileSwitcher/Options``
-filters to the cache, ensuring that switching contexts does not
-silently return a stale value from a different filter branch.
+``FileSwitcher`` persists every state it resolves, constant or
+random, under its ``FileSwitcher/Options`` filters, and restores them
+from there when loading fails. It keeps its random assignments under
+the same filters plus the reserved `"$random"` filter: a randomized
+feature keeps its draw across launches without leaking into another
+filter branch, and a feature that turns from constant to randomized
+gets a fresh draw. A standalone ``RandomSwitcher`` persists its
+assignments without filters.
 
 See <doc:ImplementingASwitcherCache> for a guide on building a custom
 cache implementation.

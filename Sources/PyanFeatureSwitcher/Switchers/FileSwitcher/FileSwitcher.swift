@@ -11,8 +11,10 @@ import Logging
 /// A switcher that reads feature states from a configuration file.
 ///
 /// `FileSwitcher` loads data through a ``FileSwitcherLoader``, parses
-/// it with a ``FileSwitcherParser``, and resolves each feature to
-/// either a constant state or a randomized distribution.
+/// it with a ``FileSwitcherParser``, and resolves each feature the file
+/// configures to either a constant state or a randomized distribution.
+/// A feature the file does not configure gets no state, so
+/// ``FeatureManager/state(of:)`` returns its state's default.
 ///
 /// Use the convenience factory ``propertyList(path:options:)`` for
 /// local property list files:
@@ -23,13 +25,21 @@ import Logging
 /// )
 /// ```
 ///
-/// Results can optionally be cached via ``Options`` to survive load
-/// failures on subsequent launches.
+/// Every resolved state is persisted in the cache of its ``Options``,
+/// under the options' filters. When loading fails, the last resolved
+/// states are restored from that cache, unless load failure recovery is
+/// disabled. Randomized assignments are also persisted apart, per filter
+/// set, so a feature keeps its drawn state across launches.
 public struct FileSwitcher: FeatureSwitcher {
+	/// Added to the options' filters to cache random assignments apart from recovery entries.
+	/// The `$` prefix keeps it clear of real filters.
+	private static let randomAssignmentFilter = "$random"
+
 	private let loader: FileSwitcherLoader
 	private let parser: FileSwitcherParser
 
 	private let options: Options
+	private let randomGenerator: @Sendable (ClosedRange<Double>) -> Double
 
 	/// Creates a file switcher with full control over loading and parsing.
 	/// - Parameters:
@@ -42,9 +52,7 @@ public struct FileSwitcher: FeatureSwitcher {
 		parser: FileSwitcherParser,
 		options: Options = .default
 	) {
-		self.loader = loader
-		self.parser = parser
-		self.options = options
+		self.init(loader: loader, parser: parser, options: options, randomGenerator: Double.random)
 	}
 	#else
 	public init(
@@ -52,11 +60,21 @@ public struct FileSwitcher: FeatureSwitcher {
 		parser: FileSwitcherParser,
 		options: Options
 	) {
+		self.init(loader: loader, parser: parser, options: options, randomGenerator: Double.random)
+	}
+	#endif
+
+	internal init(
+		loader: FileSwitcherLoader,
+		parser: FileSwitcherParser,
+		options: Options,
+		randomGenerator: @escaping @Sendable (ClosedRange<Double>) -> Double
+	) {
 		self.loader = loader
 		self.parser = parser
 		self.options = options
+		self.randomGenerator = randomGenerator
 	}
-	#endif
 
 	public func generateState(for features: [any Feature.Type]) async throws -> [String : any FeatureState] {
 		let data: Data
@@ -81,7 +99,12 @@ public struct FileSwitcher: FeatureSwitcher {
 		)
 
 		let constantSwitcher = ConstantSwitcher()
-		let randomSwitcher = RandomSwitcher(cache: options.cache)
+		let randomSwitcher = RandomSwitcher(
+			cache: options.cache,
+			cacheFilters: options.filters.union([Self.randomAssignmentFilter]),
+			randomGenerator: randomGenerator
+		)
+		var randomizedFeatures: [any Feature.Type] = []
 
 		for (identifier, description) in stateDescriptions {
 			guard let feature = features.first(where: { $0.identifier == identifier }) else {
@@ -94,16 +117,22 @@ public struct FileSwitcher: FeatureSwitcher {
 			case .constant(let identifier):
 				guard let state = extractState(for: feature, identifier: identifier) else { break }
 				constantSwitcher.constant(feature.identifier, state: state)
-				options.cache.persist(state, key: feature, with: options.filters)
 			case .randomized(let config):
+				guard areStateIdentifiers(config.keys, of: feature) else { break }
 				randomSwitcher.probabilities(for: feature.identifier, config)
+				randomizedFeatures.append(feature)
 			}
 		}
 
-		return try await MultiplexSwitcher(switchers: [
-			randomSwitcher, // Random always defines value for all features
-			constantSwitcher // Constant only defines value the user set
-		]).generateState(for: features)
+		var states = constantSwitcher.generateState(for: features)
+		states.merge(randomSwitcher.generateState(for: randomizedFeatures), uniquingKeysWith: { $1 })
+
+		for feature in features {
+			guard let state = states[feature.identifier] else { continue }
+			options.cache.persist(state, key: feature, with: options.filters)
+		}
+
+		return states
 	}
 
 	private func extractState(for feature: any Feature.Type, identifier: String) -> (any FeatureState)? {
@@ -113,11 +142,29 @@ public struct FileSwitcher: FeatureSwitcher {
 			// If this occurs, this mean used parser did not make is work properly
 			assertionFailure("""
 			Unexpected state for feature \(feature.identifier): received \(identifier) but expected one of \
-			\(feature.stateType.allCases.compactMap({ ($0 as? any FeatureState)?.identifier }))
+			\(stateIdentifiers(of: feature))
 			""")
 			return nil
 		}
 		return state
+	}
+
+	private func areStateIdentifiers(_ identifiers: some Sequence<String>, of feature: any Feature.Type) -> Bool {
+		let knownIdentifiers = stateIdentifiers(of: feature)
+		let unknownIdentifiers = identifiers.filter { !knownIdentifiers.contains($0) }
+		guard unknownIdentifiers.isEmpty else {
+			// If this occurs, the parser returned a distribution over unknown states
+			assertionFailure("""
+			Unexpected states for feature \(feature.identifier): received \(unknownIdentifiers.sorted()) but expected \
+			only some of \(knownIdentifiers)
+			""")
+			return false
+		}
+		return true
+	}
+
+	private func stateIdentifiers(of feature: any Feature.Type) -> [String] {
+		return feature.stateType.allCases.compactMap { ($0 as? any FeatureState)?.identifier }
 	}
 
 	private func recoverFromCache(_ features: [any Feature.Type]) -> [String : any FeatureState] {

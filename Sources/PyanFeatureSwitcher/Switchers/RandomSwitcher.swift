@@ -29,6 +29,7 @@ import Logging
 /// probability equally.
 public final class RandomSwitcher: FeatureSwitcher {
 	private let cache: SwitcherCache
+	private let cacheFilters: Set<String>
 	private let randomGenerator: @Sendable (ClosedRange<Double>) -> Double
 
 	private let probabilitiesConfiguration = Mutex<[String: [String: Double]]>([:])
@@ -39,20 +40,24 @@ public final class RandomSwitcher: FeatureSwitcher {
 	#if canImport(Darwin)
 	public init(cache: SwitcherCache = UserDefaultsSwitcherCache()) {
 		self.cache = cache
+		self.cacheFilters = []
 		self.randomGenerator = Double.random
 	}
 	#else
 	public init(cache: SwitcherCache) {
 		self.cache = cache
+		self.cacheFilters = []
 		self.randomGenerator = Double.random
 	}
 	#endif
 
 	internal init(
 		cache: SwitcherCache = InMemorySwitcherCache(),
+		cacheFilters: Set<String> = [],
 		randomGenerator: @escaping @Sendable (ClosedRange<Double>) -> Double
 	) {
 		self.cache = cache
+		self.cacheFilters = cacheFilters
 		self.randomGenerator = randomGenerator
 	}
 
@@ -83,7 +88,7 @@ public final class RandomSwitcher: FeatureSwitcher {
 
 		for featureType in features {
 			// Always use memory if available
-			if let inMemory = cache.load(for: featureType) {
+			if let inMemory = cache.load(for: featureType, with: cacheFilters) {
 				states[featureType.identifier] = inMemory
 				continue
 			}
@@ -103,7 +108,7 @@ public final class RandomSwitcher: FeatureSwitcher {
 				if random < threshold {
 					states[featureType.identifier] = state
 					// We do not want to pick different state at execution
-					cache.persist(state, key: featureType)
+					cache.persist(state, key: featureType, with: cacheFilters)
 					break
 				}
 			}
