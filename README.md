@@ -8,6 +8,7 @@ A lightweight, type-safe feature flag management system for Swift.
 
 - iOS 18.0+
 - macOS 15.0+
+- macCatalyst 18.0+
 - tvOS 18.0+
 - watchOS 11.0+
 - visionOS 2.0+
@@ -25,7 +26,9 @@ A lightweight, type-safe feature flag management system for Swift.
 Add the package dependency in your `Package.swift`:
 
 ```swift
-.package(url: "https://github.com/percypyan/PyanFeatureSwitcher", from: "0.1.0")
+dependencies: [
+    .package(url: "https://github.com/percypyan/pyan-feature-switcher.git", .upToNextMinor(from: "0.2.3"))
+]
 ```
 
 ## Quick Start
@@ -75,7 +78,7 @@ let state = manager.state(of: OnboardingFlow.self)
 | `RandomSwitcher` | Probability-based random assignment with persistence |
 | `FileSwitcher` | Reads states from configuration files (e.g. property lists) |
 
-Switchers can be composed using `multiplex(_:)` — later switchers take precedence.
+Switchers can be composed using `multiplex(_:)` — the receiver takes precedence over the switcher passed in.
 
 ## Caching
 
@@ -93,12 +96,6 @@ See the DocC catalog included in the package for detailed guides:
 - [Implementing a custom `FileSwitcherLoader`](Sources/PyanFeatureSwitcher/PyanFeatureSwitcher.docc/ImplementingAFileSwitcherLoader.md)
 - [Implementing a custom `FileSwitcherParser`](Sources/PyanFeatureSwitcher/PyanFeatureSwitcher.docc/ImplementingAFileSwitcherParser.md)
 - [Implementing a custom `SwitcherCache`](Sources/PyanFeatureSwitcher/PyanFeatureSwitcher.docc/ImplementingASwitcherCache.md)
-
-## AI disclaimer
-
-The code of this package is **entirely human-written**.
-However, AI has been used to _generate unit tests suites and documentation_. Every generated bit of code or
-documentation has been **reviewed and approved by a human developer**.
 
 ## License
 
