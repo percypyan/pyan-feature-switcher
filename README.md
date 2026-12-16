@@ -12,10 +12,6 @@ A lightweight, type-safe feature flag management system for Swift.
 - tvOS 18.0+
 - watchOS 11.0+
 - visionOS 2.0+
-- Linux
-- Windows
-
-> Notice: `UserDefaultsSwitcherCache` will be unavailable on Linux and Windows.
 
 ### Toolchain
 
