@@ -76,12 +76,21 @@ let state = manager.state(of: OnboardingFlow.self)
 
 Switchers can be composed using `multiplex(_:)` — the receiver takes precedence over the switcher passed in.
 
-## Caching
+## Storage
 
-| Cache | Description |
+| Store | Description |
 |---|---|
-| `InMemorySwitcherCache` | Process-lifetime storage |
-| `UserDefaultsSwitcherCache` | Persists across launches (Apple platforms) |
+| `InMemorySwitcherStore` | Process-lifetime storage |
+| `UserDefaultsSwitcherStore` | Persists across launches (Apple platforms) |
+
+## Upgrading from 0.3
+
+0.4 stores states and buckets under new keys and does not read those of
+0.3. On the first launch after the upgrade, each randomized feature
+draws a new bucket, so users may move to another variant, and a
+`FileSwitcher` that fails to load has no stored state to restore. The
+0.3 keys, prefixed with `PyanFeatureSwitcher.Switcher.SwitcherPersistor`,
+stay in `UserDefaults`.
 
 ## Documentation
 
@@ -91,7 +100,7 @@ See the DocC catalog included in the package for detailed guides:
 - [Implementing a custom `FeatureSwitcher`](Sources/PyanFeatureSwitcher/PyanFeatureSwitcher.docc/ImplementingAFeatureSwitcher.md)
 - [Implementing a custom `FileSwitcherLoader`](Sources/PyanFeatureSwitcher/PyanFeatureSwitcher.docc/ImplementingAFileSwitcherLoader.md)
 - [Implementing a custom `FileSwitcherParser`](Sources/PyanFeatureSwitcher/PyanFeatureSwitcher.docc/ImplementingAFileSwitcherParser.md)
-- [Implementing a custom `SwitcherCache`](Sources/PyanFeatureSwitcher/PyanFeatureSwitcher.docc/ImplementingASwitcherCache.md)
+- [Implementing a custom `SwitcherStore`](Sources/PyanFeatureSwitcher/PyanFeatureSwitcher.docc/ImplementingASwitcherStore.md)
 
 ## License
 

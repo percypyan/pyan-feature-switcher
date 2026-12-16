@@ -9,6 +9,9 @@
 ///
 /// A ``FileSwitcherParser`` produces these descriptions, which
 /// ``FileSwitcher`` then interprets.
+///
+/// > Warning: Minor versions of the library may add cases: switch over
+/// them with an `@unknown default` case.
 public enum FeatureStateDescription {
 	/// A fixed state identified by its string identifier.
 	case constant(String)

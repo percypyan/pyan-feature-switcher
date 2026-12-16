@@ -20,7 +20,8 @@ public protocol FileSwitcherParser: Sendable {
         from data: Data,
         for features: [any Feature.Type],
         filters: Set<String>,
-        categories: [FileSwitcher.Options.Category]?
+        categories: [FileSwitcher.Options.Category]?,
+        onError: (FileSwitcherError) -> Void
     ) throws -> [String: FeatureStateDescription]
 }
 ```
@@ -33,9 +34,12 @@ Your implementation receives:
 | `features` | The registered ``Feature`` types to look for. |
 | `filters` | Active filter keys (e.g. build configuration names). |
 | `categories` | Optional category definitions used to validate filters. |
+| `onError` | Receives each anomaly found in the data. |
 
-It must return a dictionary mapping feature identifiers to
-``FeatureStateDescription`` values.
+It must return a dictionary mapping the identifiers of `features` to
+``FeatureStateDescription`` values. ``FileSwitcher`` ignores any other
+identifier and reports it as
+``FileSwitcherError/unregisteredFeature(identifier:)``.
 
 ## FeatureStateDescription
 
@@ -50,22 +54,27 @@ public enum FeatureStateDescription {
 ```
 
 - **`constant`** — a fixed state identifier (e.g. `"enabled"`,
-  `"redesigned"`). ``FileSwitcher`` resolves it through a
-  ``ConstantSwitcher``.
+  `"redesigned"`). ``FileSwitcher`` gives the feature that state.
 - **`randomized`** — a probability distribution mapping state
   identifiers to weights between 0 and 1. ``FileSwitcher`` resolves
   it through a ``RandomSwitcher``.
 
-> Important: The string values you return **must** match the
-> ``FeatureState/identifier`` of valid cases for the corresponding
-> feature. ``FileSwitcher`` will trigger an assertion failure if a
-> returned identifier does not match any known state.
+Return state identifiers and probabilities as the data writes them:
+``FileSwitcher`` checks them. It leaves a feature to its default and
+reports it when its constant state, or any state of its distribution,
+matches none of the feature's ``FeatureState/identifier`` values
+(``FileSwitcherError/unknownState(feature:state:)``), or when its
+probabilities do not each lie within `0...1` or sum above `1`
+(``FileSwitcherError/invalidDistribution(feature:)``).
 
 ## Handling Filters
 
-Filters let a single configuration file contain branches for different
-contexts (e.g. `Debug` vs `Release`). When `filters` is non-empty your
-parser should select the branch that matches, discarding the others.
+Filters let a single configuration file hold values for different
+contexts (e.g. `Debug` vs `Release`). Your parser's only task is to
+return, for each feature, the value that applies under the active
+`filters`. How the format writes branches, and which value wins when
+several apply, are rules of your format: document them for the people
+who write its files.
 
 > Note: The same filters are also forwarded to the
 > ``FileSwitcherLoader``, so a loader can choose *which* data to fetch
@@ -73,28 +82,34 @@ parser should select the branch that matches, discarding the others.
 > that is already scoped to a specific filter.
 
 If your format does not support branching, you can safely ignore
-`filters` and `categories`.
-
-When you do support them, keep these rules in mind:
-
-- **Consume matched filters.** When recursing into a filtered branch,
-  remove the matched filter from the set so it is not matched again.
-- **Validate unknown keys.** If `categories` is provided, any key that
-  is neither a feature identifier nor an active filter should belong to
-  one of the declared categories. Otherwise throw
-  ``FileSwitcherParserError/unexpectedKeyPath(path:)``.
+`filters` and `categories`. ``PropertyListFileSwitcherParser`` documents
+the rules of the property list format.
 
 ## Error Handling
 
-The library defines two standard errors in
-``FileSwitcherParserError``:
+Throw only when the data is unusable as a whole, such as bytes that
+cannot be deserialized: throw ``FileSwitcherParserError/invalidData``
+or an error of your own. ``FileSwitcher`` then falls back as it does
+when loading fails.
 
-- ``FileSwitcherParserError/invalidData`` — the raw bytes could not be
-  deserialized (e.g. malformed JSON).
-- ``FileSwitcherParserError/unexpectedKeyPath(path:)`` — an
-  unrecognized key was found at the given path.
+Report any other anomaly through `onError`, skip what it concerns,
+and parse the rest of the data:
 
-You may throw these or define your own error types.
+- ``FileSwitcherError/unexpectedKey(path:)`` — a key your format does
+  not expect there, such as a misspelled filter when `categories` are
+  declared.
+- ``FileSwitcherError/invalidValue(path:)`` — a value of the wrong type
+  where a feature's configuration was expected.
+- ``FileSwitcherError/conflictingValues(feature:paths:)`` — values for
+  a feature that your format's rules cannot settle. Leave the feature
+  out.
+
+A misspelled filter or a malformed entry then costs only the features
+it concerns.
+
+In Debug builds, ``FileSwitcher`` calls your parser once more under
+other filter sets, to report what goes wrong there: keep it free of
+side effects.
 
 ## Example: JSON Parser
 
@@ -121,7 +136,8 @@ struct JSONFileSwitcherParser: FileSwitcherParser {
         from data: Data,
         for features: [any Feature.Type],
         filters: Set<String>,
-        categories: [FileSwitcher.Options.Category]?
+        categories: [FileSwitcher.Options.Category]?,
+        onError: (FileSwitcherError) -> Void
     ) throws -> [String: FeatureStateDescription] {
         guard let root = try? JSONSerialization.jsonObject(
             with: data
@@ -144,6 +160,8 @@ struct JSONFileSwitcherParser: FileSwitcherParser {
                 descriptions[feature.identifier] = .randomized(
                     distribution
                 )
+            } else {
+                onError(.invalidValue(path: feature.identifier))
             }
         }
 

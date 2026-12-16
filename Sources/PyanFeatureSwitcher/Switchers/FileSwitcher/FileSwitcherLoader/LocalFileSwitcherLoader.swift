@@ -9,27 +9,39 @@ import Foundation
 
 /// A ``FileSwitcherLoader`` that reads data from the local filesystem.
 public struct LocalFileSwitcherLoader: FileSwitcherLoader {
-	private let path: URL?
-	private let factory: (@Sendable (Set<String>) -> URL)?
+	private enum Source {
+		case path(URL)
+		case factory(@Sendable (Set<String>) throws -> (url: URL, selectingFilters: Set<String>))
+	}
+
+	private let source: Source
 
 	/// Creates a loader that reads from the given file URL.
 	/// - Parameter path: The local file URL to read from.
 	public init(path: URL) {
-		self.path = path
-		self.factory = nil
+		self.source = .path(path)
 	}
 
-	public init(factory: @escaping @Sendable (Set<String>) -> URL) {
-		self.path = nil
-		self.factory = factory
+	/// Creates a loader that reads from the file URL the factory returns for the active filters.
+	///
+	/// The filters that chose the file become the result's
+	/// ``FileSwitcherLoaderResult/selectingFilters``: Debug validation then keeps their
+	/// categories as they are, since the files of their other choices may not ship with
+	/// this build.
+	/// - Parameter factory: Returns the local file URL to read from for the given filters,
+	///   with the filters among them that chose it. Throw when there is none: ``FileSwitcher``
+	///   then falls back as when loading fails, and takes it for a configuration error.
+	public init(factory: @escaping @Sendable (Set<String>) throws -> (url: URL, selectingFilters: Set<String>)) {
+		self.source = .factory(factory)
 	}
 
-	public func loadData(filters: Set<String>) throws -> Data {
-		guard let url = path ?? factory?(filters) else {
-			// Never happens since init options ensure one of `path` or `factory`
-			// will always be set.
-			preconditionFailure("Cannot retrieve an URL for path.")
+	public func load(filters: Set<String>) throws -> FileSwitcherLoaderResult {
+		switch source {
+		case .path(let url):
+			return FileSwitcherLoaderResult(data: try Data(contentsOf: url))
+		case .factory(let factory):
+			let (url, selectingFilters) = try factory(filters)
+			return FileSwitcherLoaderResult(data: try Data(contentsOf: url), selectingFilters: selectingFilters)
 		}
-		return try Data(contentsOf: url)
 	}
 }

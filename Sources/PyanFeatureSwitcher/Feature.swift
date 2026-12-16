@@ -38,3 +38,8 @@ public extension Feature {
 	/// The metatype of the feature's state, used by switchers to resolve it.
 	static var stateType: State.Type { State.self }
 }
+
+extension Feature {
+	/// The identifiers of the feature's states.
+	static var stateIdentifiers: [String] { State.allCases.map(\.identifier) }
+}

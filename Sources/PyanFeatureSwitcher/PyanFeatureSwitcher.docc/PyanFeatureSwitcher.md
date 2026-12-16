@@ -15,7 +15,7 @@ managing feature flags. Features are defined as types conforming to
 
 - **Features** — types conforming to ``Feature`` with an associated ``FeatureState``
 - **Switchers** — strategies that decide which state a feature should be in
-- **Caching** — persistence of resolved states across launches via ``SwitcherCache``
+- **Storage** — persistence of resolved states across launches via ``SwitcherStore``
 - **Manager** — ``FeatureManager`` ties everything together and exposes a query API
 
 ### Quick Example
@@ -68,18 +68,21 @@ For a step-by-step walkthrough see <doc:GettingStarted>.
 - <doc:ImplementingAFileSwitcherParser>
 - ``FileSwitcher``
 - ``FileSwitcher/Options``
+- ``FileSwitcherError``
 - ``FileSwitcherLoader``
+- ``FileSwitcherLoaderResult``
+- ``FileSwitcherLoaderError``
 - ``LocalFileSwitcherLoader``
 - ``FileSwitcherParser``
 - ``PropertyListFileSwitcherParser``
 - ``FeatureStateDescription``
 
-### Caching
+### Storage
 
-- <doc:ImplementingASwitcherCache>
-- ``SwitcherCache``
-- ``InMemorySwitcherCache``
-- ``UserDefaultsSwitcherCache``
+- <doc:ImplementingASwitcherStore>
+- ``SwitcherStore``
+- ``InMemorySwitcherStore``
+- ``UserDefaultsSwitcherStore``
 
 ### Convenience
 

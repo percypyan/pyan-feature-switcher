@@ -35,7 +35,7 @@ public protocol FeatureSwitcher: Sendable {
 	///
 	/// The default implementation returns an empty dictionary.
 	/// Override it in your conforming type to expose configuration
-	/// details (URLs, cache type, filter sets, etc.).
+	/// details (URLs, store type, filter sets, etc.).
 	var logMetadata: Logger.Metadata { get }
 }
 

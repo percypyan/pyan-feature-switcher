@@ -70,8 +70,7 @@ let switcher = ConstantSwitcher()
 
 ### Random assignment
 
-Use ``RandomSwitcher`` for probability-based assignment. Once a
-state is chosen it is persisted in the provided ``SwitcherCache``:
+Use ``RandomSwitcher`` for probability-based assignment:
 
 ```swift
 let switcher = RandomSwitcher()
@@ -79,6 +78,61 @@ let switcher = RandomSwitcher()
         .classic: 0.5,
         .redesigned: 0.3,
         .experimental: 0.2
+    ])
+```
+
+States without a probability share what is left equally. When every
+state has one and they sum below `1.0`, the rest resolves to the
+state's ``FeatureState/default``.
+
+#### Stable bucket
+
+The first time a feature resolves, the switcher draws its **bucket**:
+a number in `0..<1`, persisted in the provided ``SwitcherStore`` and
+drawn again only if the store gives it back outside that range. Every
+launch maps that bucket through the current distribution: each state
+takes an interval as wide as its share, and the intervals are laid end
+to end in the case order of the feature's `State`. With the distribution
+above, `classic` takes `0..<0.5`, `redesigned` takes `0.5..<0.8` and
+`experimental` takes `0.8..<1`.
+
+A user keeps their state as long as the distribution holds. Changing
+a share only moves the users whose bucket falls between the old and
+the new boundary: raising `classic` to `0.6` at the expense of
+`redesigned` moves the buckets in `0.5..<0.6`, and nobody else.
+
+#### Ordering cases
+
+Because the interval order is the case order, plan it for the shares
+you expect to change:
+
+- A transfer between two adjacent cases only moves the users at their
+  shared boundary. Any other transfer shifts the cases in between, and
+  moves their users too.
+- Place the reservoir case, the one others take their share from, next
+  to the cases expected to grow. With three cases, put it in the middle:
+  either end can then grow without moving the other end's users. With
+  more, only the reservoir's two neighbours grow without shifting
+  others.
+- Reordering cases moves users. Append new cases at the end of the enum.
+- Configure every state of a randomized feature explicitly. Otherwise
+  adding a case changes the share of the unconfigured ones, and moves
+  their users.
+
+```swift
+enum CheckoutFlow: Feature {
+    enum State: String, FeatureState {
+        case express
+        case standard // Reservoir: both neighbours grow from it
+        case guest
+    }
+}
+
+let switcher = RandomSwitcher()
+    .probabilities(for: CheckoutFlow.self, [
+        .express: 0.1,
+        .standard: 0.8,
+        .guest: 0.1
     ])
 ```
 
@@ -93,10 +147,88 @@ let switcher = FileSwitcher.propertyList(path: path)
 ```
 
 The plist can contain constant values, randomized distributions,
-and filter branches (e.g. per build configuration).
+and filter branches (e.g. per build configuration):
 
-> info: Under the hood, ``FileSwitcher`` uses ``ConstantSwitcher`` and
-``RandomSwitcher`` to handle different configurations.
+```xml
+<dict>
+    <key>DarkMode</key>
+    <dict>
+        <key>Debug</key>
+        <true/>
+        <key>Release</key>
+        <false/>
+    </dict>
+    <key>OnboardingFlow</key>
+    <dict>
+        <key>classic</key>
+        <real>0.5</real>
+        <key>redesigned</key>
+        <real>0.5</real>
+        <key>Debug</key>
+        <string>experimental</string>
+    </dict>
+</dict>
+```
+
+A value in the branch of an active filter overrides the values outside
+that branch: above, `OnboardingFlow` is `experimental` in Debug, and
+randomized elsewhere. ``PropertyListFileSwitcherParser`` details the format and
+what it rejects.
+
+A randomized feature maps its bucket through the file's distribution,
+as ``RandomSwitcher`` does. A constant state never reads or writes the
+bucket: a feature that turns constant then randomized again maps its
+old bucket through the distribution in force at that time.
+
+#### Handling failures
+
+Resolution never fails. When the file cannot be loaded or read, each
+feature takes the state resolved on the last successful load, or its
+default when that load did not resolve it or load failure recovery is
+disabled. A feature whose bucket the store failed to keep on that load
+takes the state stored before it instead. An anomaly in an otherwise
+usable file, such as a state the feature does not have, only leaves out
+what it concerns. A misspelled filter is an anomaly only when the
+options declare categories: without them, the parser cannot tell it
+from the filter of another context, and ignores it.
+
+Each of these fallbacks is reported as a ``FileSwitcherError`` through
+the `onError` handler of the options. By default, it stops Debug builds
+with an assertion failure on each error a developer can fix: an anomaly
+in the file, or a load failure the loader does not mark as
+``FileSwitcherLoaderError/transient(_:)``. Store failures and transient
+load failures pass, and Release builds never stop. Pass a handler of
+your own to log the errors: it then decides what each one calls for.
+
+```swift
+let switcher = FileSwitcher.propertyList(
+    path: path,
+    options: try .init(
+        filters: ["Release"],
+        categories: [.exclusive(["Debug", "Release"])],
+        store: UserDefaultsSwitcherStore(),
+        onError: { error in logger.warning("Feature fallback: \(error)") }
+    )
+)
+```
+
+A load failure carries the error its loader threw, as is: it may hold
+file paths or URLs. Keep secrets out of the URLs a loader requests.
+
+In Debug builds, ``FileSwitcher`` also reads the data it loaded under
+other filter sets, without loading it again, nor resolving or storing
+anything there. A Release value naming a state the feature does not
+have then shows while developing rather than after shipping. Each
+category the active filters pick from takes each of its choices in
+turn, but a category whose filter chose the file keeps its active
+choice; the others stay unpicked. Each error found there reaches
+`onError` as ``FileSwitcherError/otherFilters(_:_:)``, with the filters
+it occurred under. Without categories, only the active filters are
+read.
+
+A configuration error in the options themselves, such as a filter that
+belongs to no category, makes their initializer throw: it shows on the
+first run, in Debug.
 
 #### Using LocalFileSwitcherLoader
 
@@ -114,16 +246,24 @@ let loader = LocalFileSwitcherLoader(
 ```
 
 - **Factory** — ``LocalFileSwitcherLoader/init(factory:)`` receives
-the active filters and returns the URL to read from:
+the active filters and returns the URL to read from, with the filters
+that chose it, or throws when there is none. Here the platform picks
+the file, which holds the Debug and Release values:
 
 ```swift
 let loader = LocalFileSwitcherLoader { filters in
-    Bundle.main.url(
-        forResource: "Features-\(filters.sorted().joined(separator: "-"))",
-        withExtension: "plist"
-    )!
+    let platform = filters.intersection(["iOS", "macOS"])
+    let name = "Features-\(platform.sorted().joined())"
+    guard let url = Bundle.main.url(forResource: name, withExtension: "plist") else {
+        throw CocoaError(.fileNoSuchFile)
+    }
+    return (url: url, selectingFilters: platform)
 }
 ```
+
+A file missing for the active filters is a configuration error. Debug
+validation keeps the selecting filters, so the files of other platforms
+need not ship with this build.
 
 > Notice: Filters are passed using a `Set`, which are unordered by default. You will need
 > to order them in some way to ensure you always pass the same path for a given filters
@@ -159,6 +299,10 @@ let switcher = ConstantSwitcher() // Has priority
     .constant(DarkMode.self, enabled: true)
     .multiplex(FileSwitcher.propertyList(path: fileURL))
 ```
+
+To combine file switchers, give each one a store of its own, such as a
+``UserDefaultsSwitcherStore`` on a suite of its own: two file switchers
+sharing a store overwrite each other's states.
 
 ## Bootstrapping the Manager
 
@@ -197,37 +341,38 @@ case .experimental:
 }
 ```
 
-## Caching
+## Storage
 
 Switchers that involve randomness or file loading use a
-``SwitcherCache`` to persist results:
+``SwitcherStore`` to persist results:
 
-- ``UserDefaultsSwitcherCache`` (default on Apple platforms) —
+- ``UserDefaultsSwitcherStore`` (default on Apple platforms) —
   persists across launches
-- ``InMemorySwitcherCache`` — useful for testing or ephemeral contexts
+- ``InMemorySwitcherStore`` — useful for testing or ephemeral contexts
 
-Pass a custom cache when creating a switcher:
+Pass a custom store when creating a switcher:
 
 ```swift
-let switcher = RandomSwitcher(cache: InMemorySwitcherCache())
+let switcher = RandomSwitcher(store: InMemorySwitcherStore())
 ```
 
-### Filter-Aware Caching
 
-Cache operations accept a `filters` parameter so the same feature can
-have different cached states depending on the active context
-(e.g. `"Debug"` vs `"Release"`). When no filters are provided the
-convenience overloads default to an empty set.
+### Filter-Aware Storage
+
+States are stored under a set of filters, so the same feature can
+have different stored states depending on the active context
+(e.g. `"Debug"` vs `"Release"`).
 
 ``FileSwitcher`` persists every state it resolves, constant or
-random, under its ``FileSwitcher/Options`` filters, and restores them
-from there when loading fails. It keeps its random assignments under
-the same filters plus the reserved `"$random"` filter: a randomized
-feature keeps its draw across launches without leaking into another
-filter branch, and a feature that turns from constant to randomized
-gets a fresh draw. A standalone ``RandomSwitcher`` persists its
-assignments without filters.
+random, under its ``FileSwitcher/Options`` filters, and removes the
+stored state of the features its file leaves unresolved, unless it
+failed to keep their bucket. When loading fails, it restores them from
+there.
 
-See <doc:ImplementingASwitcherCache> for a guide on building a custom
-cache implementation.
+Buckets take no filters: a feature has one bucket, shared by every
+filter set. Debug and Release map the same number through their own
+distribution.
+
+See <doc:ImplementingASwitcherStore> for a guide on building a custom
+store implementation.
 

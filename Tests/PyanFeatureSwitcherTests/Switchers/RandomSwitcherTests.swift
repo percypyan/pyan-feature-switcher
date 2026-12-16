@@ -5,34 +5,11 @@
 //  Created by Perceval Archimbaud on 04/03/2026.
 //
 
-import Synchronization
 import Testing
 @testable import PyanFeatureSwitcher
 
 @Suite("RandomSwitcher")
 struct RandomSwitcherTests {
-
-	@Test("generates a state for each registered feature")
-	func generatesStateForEachFeature() async throws {
-		let switcher = RandomSwitcher(randomGenerator: { _ in 0.5 })
-
-		let states = switcher.generateState(
-			for: [UseOnboarding.self, ProfilePosition.self]
-		)
-
-		#expect(states.count == 2)
-		#expect(states["UseOnboarding"] is BooleanState)
-		#expect(states["ProfilePosition"] is ProfilePosition.State)
-	}
-
-	@Test("returns empty dictionary when no features provided")
-	func emptyFeaturesReturnsEmpty() async throws {
-		let switcher = RandomSwitcher(randomGenerator: { _ in 0.5 })
-
-		let states = switcher.generateState(for: [])
-
-		#expect(states.isEmpty)
-	}
 
 	// MARK: - Probability distribution
 
@@ -99,30 +76,16 @@ struct RandomSwitcherTests {
 
 	// MARK: - Default probabilities
 
-	@Test("distributes equally when no probabilities configured")
-	func defaultEqualDistribution() async throws {
-		// BooleanState has 2 cases, so default probability = 0.5 each
-		// random = 0.1 < 0.5 → first case (.enabled)
-
-		let states = RandomSwitcher(randomGenerator: { _ in 0.49 })
-			.generateState(for: [UseOnboarding.self])
-
-		#expect(states["UseOnboarding"] as? BooleanState == .enabled)
-
-		let states2 = RandomSwitcher(randomGenerator: { _ in 0.51 })
-			.generateState(for: [UseOnboarding.self])
-
-		#expect(states2["UseOnboarding"] as? BooleanState == .disabled)
-	}
-
-	@Test("default distribution selects later case for high random value")
-	func defaultDistributionHighRandom() async throws {
-		// random = 0.9 > 0.5 → second case (.disabled)
-		let switcher = RandomSwitcher(randomGenerator: { _ in 0.9 })
+	@Test("shares the range equally when no probabilities are configured", arguments: [
+		(0.49, BooleanState.enabled),
+		(0.51, .disabled)
+	])
+	func sharesRangeEquallyWithoutProbabilities(bucket: Double, expected: BooleanState) async throws {
+		let switcher = RandomSwitcher(randomGenerator: { _ in bucket })
 
 		let states = switcher.generateState(for: [UseOnboarding.self])
 
-		#expect(states["UseOnboarding"] as? BooleanState == .disabled)
+		#expect(states["UseOnboarding"] as? BooleanState == expected)
 	}
 
 	// MARK: - Partial definition
@@ -148,111 +111,162 @@ struct RandomSwitcherTests {
 		#expect(states["ProfilePosition"] as? ProfilePosition.State == expected)
 	}
 
-	// MARK: - Chaining
+	@Test("resolves the rest of a distribution summing below 1 to the default state")
+	func resolvesRestToDefaultState() async throws {
+		let switcher = RandomSwitcher(randomGenerator: { _ in 0.7 })
+			.probabilities(for: HomeLayout.self, [.grid: 0.2, .list: 0.2, .carousel: 0.2])
 
-	@Test("probabilities returns self for chaining")
-	func chainingAPI() async throws {
-		let switcher = RandomSwitcher(randomGenerator: { _ in 0.5 })
-			.probabilities(for: UseOnboarding.self, [.enabled: 0.5, .disabled: 0.5])
-			.probabilities(
-				for: ProfilePosition.self,
-				[.top: 0.33, .middle: 0.34, .bottom: 0.33]
-			)
+		let states = switcher.generateState(for: [HomeLayout.self])
 
-		let states = switcher.generateState(
-			for: [UseOnboarding.self, ProfilePosition.self]
-		)
-
-		#expect(states.count == 2)
+		#expect(states["HomeLayout"] as? HomeLayout.State == .list)
 	}
 
-	// MARK: - Cache
+	@Test("accepts probabilities whose sum rounds above 1")
+	func acceptsProbabilitiesRoundingAboveOne() async throws {
+		let switcher = RandomSwitcher(randomGenerator: { _ in 0.99 })
+			.probabilities(for: DayTheme.self, [
+				.monday: 0.06, .tuesday: 0.07, .wednesday: 0.08, .thursday: 0.1,
+				.friday: 0.15, .saturday: 0.2, .sunday: 0.34
+			])
 
-	@Test("persists generated state to cache")
-	func persistsStateToCache() async throws {
-		let cache = InMemorySwitcherCache()
-		let switcher = RandomSwitcher(cache: cache, randomGenerator: { _ in 0.1 })
-			.probabilities(for: UseOnboarding.self, [.enabled: 0.5, .disabled: 0.5])
+		let states = switcher.generateState(for: [DayTheme.self])
 
-		_ = switcher.generateState(for: [UseOnboarding.self])
-
-		let cached = cache.load(for: UseOnboarding.self)
-		#expect(cached as? BooleanState == .enabled)
+		#expect(states["DayTheme"] as? DayTheme.State == .sunday)
 	}
 
-	@Test("returns cached state on subsequent calls ignoring new random value")
-	func returnsCachedStateOnSubsequentCalls() async throws {
-		let cache = InMemorySwitcherCache()
-		// First call: random 0.1 → .enabled (< 0.5 threshold)
-		let switcher = RandomSwitcher(cache: cache, randomGenerator: { _ in 0.1 })
+	// MARK: - Bucket
+
+	@Test("keeps a randomized state on the next launch under the same distribution")
+	func keepsStateUnderSameDistribution() async throws {
+		let store = InMemorySwitcherStore()
+		_ = RandomSwitcher(store: store, randomGenerator: { _ in 0.1 })
+			.probabilities(for: UseOnboarding.self, [.enabled: 0.5, .disabled: 0.5])
+			.generateState(for: [UseOnboarding.self])
+		let nextLaunch = RandomSwitcher(store: store, randomGenerator: { _ in 0.9 })
 			.probabilities(for: UseOnboarding.self, [.enabled: 0.5, .disabled: 0.5])
 
-		let first = switcher.generateState(for: [UseOnboarding.self])
-		#expect(first["UseOnboarding"] as? BooleanState == .enabled)
+		let states = nextLaunch.generateState(for: [UseOnboarding.self])
 
-		// Second call with different random that would normally pick .disabled
-		let switcher2 = RandomSwitcher(cache: cache, randomGenerator: { _ in 0.9 })
-			.probabilities(for: UseOnboarding.self, [.enabled: 0.5, .disabled: 0.5])
-
-		let second = switcher2.generateState(for: [UseOnboarding.self])
-		#expect(second["UseOnboarding"] as? BooleanState == .enabled)
+		#expect(states["UseOnboarding"] as? BooleanState == .enabled)
 	}
 
-	@Test("does not call random generator when cache has value")
-	func skipsRandomGeneratorWhenCached() async throws {
-		let cache = InMemorySwitcherCache()
-		cache.persist(BooleanState.disabled, key: UseOnboarding.self)
+	@Test("raising a share moves in only the users between the old and the new boundary", arguments: [
+		(0.2, 0.25, BooleanState.disabled),
+		(0.3, 0.25, .enabled),
+		(0.3, 0.35, .disabled)
+	])
+	func raisingShareMovesUsersBetweenBoundaries(
+		enabledShare: Double,
+		bucket: Double,
+		expected: BooleanState
+	) async throws {
+		let store = InMemorySwitcherStore()
+		_ = RandomSwitcher(store: store, randomGenerator: { _ in bucket })
+			.probabilities(for: UseOnboarding.self, [.enabled: 0.2, .disabled: 0.8])
+			.generateState(for: [UseOnboarding.self])
+		let nextLaunch = RandomSwitcher(store: store, randomGenerator: { _ in 0.99 })
+			.probabilities(for: UseOnboarding.self, [.enabled: enabledShare, .disabled: 1 - enabledShare])
 
-		let generatorCalled = Mutex(false)
-		let switcher = RandomSwitcher(cache: cache, randomGenerator: { range in
-			generatorCalled.withLock { $0 = true }
-			return Double.random(in: range)
-		})
+		let states = nextLaunch.generateState(for: [UseOnboarding.self])
 
-		let states = switcher.generateState(for: [UseOnboarding.self])
+		#expect(states["UseOnboarding"] as? BooleanState == expected)
+	}
+
+	@Test("growing an end case from the middle reservoir keeps the other end's users", arguments: [
+		([ProfilePosition.State.top: 0.3, .middle: 0.5, .bottom: 0.2], 0.81, ProfilePosition.State.bottom),
+		([.top: 0.2, .middle: 0.5, .bottom: 0.3], 0.19, .top)
+	])
+	func growingEndFromMiddleReservoirKeepsOtherEnd(
+		grownDistribution: [ProfilePosition.State: Double],
+		bucket: Double,
+		expected: ProfilePosition.State
+	) async throws {
+		let store = InMemorySwitcherStore()
+		_ = RandomSwitcher(store: store, randomGenerator: { _ in bucket })
+			.probabilities(for: ProfilePosition.self, [.top: 0.2, .middle: 0.6, .bottom: 0.2])
+			.generateState(for: [ProfilePosition.self])
+		let nextLaunch = RandomSwitcher(store: store, randomGenerator: { _ in 0.5 })
+			.probabilities(for: ProfilePosition.self, grownDistribution)
+
+		let states = nextLaunch.generateState(for: [ProfilePosition.self])
+
+		#expect(states["ProfilePosition"] as? ProfilePosition.State == expected)
+	}
+
+	@Test("draws a bucket per feature")
+	func drawsBucketPerFeature() async throws {
+		let store = InMemorySwitcherStore()
+		_ = RandomSwitcher(store: store, randomGenerator: { _ in 0.9 })
+			.generateState(for: [UseOnboarding.self])
+		let nextLaunch = RandomSwitcher(store: store, randomGenerator: { _ in 0.0 })
+
+		let states = nextLaunch.generateState(for: [UseOnboarding.self, ProfilePosition.self])
 
 		#expect(states["UseOnboarding"] as? BooleanState == .disabled)
-		#expect(!generatorCalled.withLock { $0 })
-	}
-
-	@Test("caches each feature independently")
-	func cachesEachFeatureIndependently() async throws {
-		let cache = InMemorySwitcherCache()
-		cache.persist(BooleanState.disabled, key: UseOnboarding.self)
-
-		// ProfilePosition is not cached, so random generator runs for it
-		let switcher = RandomSwitcher(cache: cache, randomGenerator: { _ in 0.0 })
-			.probabilities(
-				for: UseOnboarding.self,
-				[.enabled: 0.5, .disabled: 0.5]
-			)
-			.probabilities(
-				for: ProfilePosition.self,
-				[.top: 0.33, .middle: 0.34, .bottom: 0.33]
-			)
-
-		let states = switcher.generateState(
-			for: [UseOnboarding.self, ProfilePosition.self]
-		)
-
-		// UseOnboarding from cache (random generation would have returned .enabled)
-		#expect(states["UseOnboarding"] as? BooleanState == .disabled)
-		// ProfilePosition freshly generated (random 0.0 → .top)
 		#expect(states["ProfilePosition"] as? ProfilePosition.State == .top)
-		// ProfilePosition is now also cached
-		#expect(cache.load(for: ProfilePosition.self) as? ProfilePosition.State == .top)
 	}
 
-	@Test("public initializer reads states persisted without filters")
-	func publicInitializerReadsFilterFreeStates() async throws {
-		let cache = InMemorySwitcherCache()
-		cache.persist(ProfilePosition.State.middle, key: ProfilePosition.self)
-		// A fresh draw can never pick .middle
-		let switcher = RandomSwitcher(cache: cache)
+	@Test("ignores a state stored for the feature")
+	func ignoresStoredState() async throws {
+		let store = InMemorySwitcherStore()
+		store.persistState("middle", for: ProfilePosition.self, filters: [])
+		let switcher = RandomSwitcher(store: store, randomGenerator: { _ in 0.0 })
 			.probabilities(for: ProfilePosition.self, [.top: 0.5, .bottom: 0.5])
 
 		let states = switcher.generateState(for: [ProfilePosition.self])
 
+		#expect(states["ProfilePosition"] as? ProfilePosition.State == .top)
+	}
+
+	@Test("replaces a stored bucket outside 0..<1 with a new draw", arguments: [1.0, 1.5, -0.1, .nan])
+	func replacesBucketOutOfRange(storedBucket: Double) async throws {
+		let store = InMemorySwitcherStore()
+		store.persistBucket(storedBucket, for: ProfilePosition.self)
+		let switcher = RandomSwitcher(store: store, randomGenerator: { _ in 0.5 })
+
+		let states = switcher.generateState(for: [ProfilePosition.self])
+
 		#expect(states["ProfilePosition"] as? ProfilePosition.State == .middle)
+		#expect(store.loadBucket(for: ProfilePosition.self) == 0.5)
+	}
+
+	// MARK: - Store failures
+
+	@Test("resolves no state when the store fails to read the bucket")
+	func resolvesNoStateWhenBucketReadFails() async throws {
+		let store = FlakySwitcherStore()
+		store.failsReads = true
+		let switcher = RandomSwitcher(store: store, randomGenerator: { _ in 0.1 })
+
+		let states = switcher.generateState(for: [UseOnboarding.self])
+
+		#expect(states["UseOnboarding"] == nil)
+	}
+
+	@Test("keeps the stored bucket when a read fails")
+	func keepsStoredBucketWhenReadFails() async throws {
+		let store = FlakySwitcherStore()
+		_ = RandomSwitcher(store: store, randomGenerator: { _ in 0.9 })
+			.generateState(for: [UseOnboarding.self])
+		store.failsReads = true
+		_ = RandomSwitcher(store: store, randomGenerator: { _ in 0.1 })
+			.generateState(for: [UseOnboarding.self])
+		store.failsReads = false
+		let nextLaunch = RandomSwitcher(store: store, randomGenerator: { _ in 0.1 })
+
+		let states = nextLaunch.generateState(for: [UseOnboarding.self])
+
+		#expect(states["UseOnboarding"] as? BooleanState == .disabled)
+	}
+
+	@Test("resolves no state when the store fails to keep a new bucket")
+	func resolvesNoStateWhenBucketWriteFails() async throws {
+		let store = FlakySwitcherStore()
+		store.failsWrites = true
+		let switcher = RandomSwitcher(store: store, randomGenerator: { _ in 0.1 })
+
+		let states = switcher.generateState(for: [UseOnboarding.self])
+
+		#expect(states["UseOnboarding"] == nil)
 	}
 }

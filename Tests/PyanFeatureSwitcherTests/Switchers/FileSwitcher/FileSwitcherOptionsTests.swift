@@ -19,7 +19,7 @@ struct FileSwitcherOptionsTests {
 		#expect(throws: Never.self) {
 			_ = try FileSwitcher.Options(
 				filters: [],
-				cache: InMemorySwitcherCache()
+				store: InMemorySwitcherStore()
 			)
 		}
 	}
@@ -29,7 +29,7 @@ struct FileSwitcherOptionsTests {
 		#expect(throws: Never.self) {
 			_ = try FileSwitcher.Options(
 				filters: ["Debug"],
-				cache: InMemorySwitcherCache()
+				store: InMemorySwitcherStore()
 			)
 		}
 	}
@@ -43,7 +43,7 @@ struct FileSwitcherOptionsTests {
 					.exclusive(["Debug", "Release"]),
 					.exclusive(["iOS", "tvOS"])
 				],
-				cache: InMemorySwitcherCache()
+				store: InMemorySwitcherStore()
 			)
 		}
 	}
@@ -57,7 +57,7 @@ struct FileSwitcherOptionsTests {
 					.exclusive(["Debug", "Release"]),
 					.exclusive(["iOS", "tvOS"])
 				],
-				cache: InMemorySwitcherCache()
+				store: InMemorySwitcherStore()
 			)
 		}
 	}
@@ -70,66 +70,66 @@ struct FileSwitcherOptionsTests {
 				categories: [
 					.exclusive(["Debug", "Release"])
 				],
-				cache: InMemorySwitcherCache()
+				store: InMemorySwitcherStore()
 			)
 		}
 	}
 
 	// MARK: - conflictingCategories
 
-	@Test("throws conflictingCategories when two categories share a choice")
+	@Test("throws conflictingCategories naming the choice two categories share")
 	func throwsConflictingCategoriesSharedChoice() {
-		#expect(throws: FileSwitcher.Options.OptionError.self) {
+		#expect(throws: FileSwitcher.Options.OptionError.conflictingCategories(choice: "Debug")) {
 			_ = try FileSwitcher.Options(
 				filters: [],
 				categories: [
 					.exclusive(["Debug", "Release"]),
 					.exclusive(["Debug", "Staging"])
 				],
-				cache: InMemorySwitcherCache()
+				store: InMemorySwitcherStore()
 			)
 		}
 	}
 
-	@Test("throws conflictingCategories when categories fully overlap")
+	@Test("throws conflictingCategories naming the lowest of several shared choices")
 	func throwsConflictingCategoriesFullOverlap() {
-		#expect(throws: FileSwitcher.Options.OptionError.self) {
+		#expect(throws: FileSwitcher.Options.OptionError.conflictingCategories(choice: "A")) {
 			_ = try FileSwitcher.Options(
 				filters: [],
 				categories: [
-					.exclusive(["A", "B"]),
-					.exclusive(["A", "B"])
+					.exclusive(["B", "A"]),
+					.exclusive(["B", "A"])
 				],
-				cache: InMemorySwitcherCache()
+				store: InMemorySwitcherStore()
 			)
 		}
 	}
 
-	// MARK: - conflictingFilter
+	// MARK: - conflictingFilters
 
-	@Test("throws conflictingFilter when two filters belong to the same category")
-	func throwsConflictingFilterSameCategory() {
-		#expect(throws: FileSwitcher.Options.OptionError.self) {
+	@Test("throws conflictingFilters naming both filters of a category")
+	func throwsConflictingFiltersSameCategory() {
+		#expect(throws: FileSwitcher.Options.OptionError.conflictingFilters("Debug", "Release")) {
 			_ = try FileSwitcher.Options(
 				filters: ["Debug", "Release"],
 				categories: [
 					.exclusive(["Debug", "Release"])
 				],
-				cache: InMemorySwitcherCache()
+				store: InMemorySwitcherStore()
 			)
 		}
 	}
 
-	@Test("throws conflictingFilter with multiple categories when conflict is in one")
-	func throwsConflictingFilterMultipleCategories() {
-		#expect(throws: FileSwitcher.Options.OptionError.self) {
+	@Test("throws conflictingFilters with multiple categories when conflict is in one")
+	func throwsConflictingFiltersMultipleCategories() {
+		#expect(throws: FileSwitcher.Options.OptionError.conflictingFilters("iOS", "tvOS")) {
 			_ = try FileSwitcher.Options(
 				filters: ["iOS", "tvOS", "Debug"],
 				categories: [
 					.exclusive(["Debug", "Release"]),
 					.exclusive(["iOS", "tvOS"])
 				],
-				cache: InMemorySwitcherCache()
+				store: InMemorySwitcherStore()
 			)
 		}
 	}
@@ -138,26 +138,26 @@ struct FileSwitcherOptionsTests {
 
 	@Test("throws unexpectedFilter when filter is not in any category")
 	func throwsUnexpectedFilter() {
-		#expect(throws: FileSwitcher.Options.OptionError.self) {
+		#expect(throws: FileSwitcher.Options.OptionError.unexpectedFilter("Unknown")) {
 			_ = try FileSwitcher.Options(
 				filters: ["Unknown"],
 				categories: [
 					.exclusive(["Debug", "Release"])
 				],
-				cache: InMemorySwitcherCache()
+				store: InMemorySwitcherStore()
 			)
 		}
 	}
 
 	@Test("throws unexpectedFilter when one filter is valid and another is not")
 	func throwsUnexpectedFilterMixed() {
-		#expect(throws: FileSwitcher.Options.OptionError.self) {
+		#expect(throws: FileSwitcher.Options.OptionError.unexpectedFilter("Unknown")) {
 			_ = try FileSwitcher.Options(
 				filters: ["Debug", "Unknown"],
 				categories: [
 					.exclusive(["Debug", "Release"])
 				],
-				cache: InMemorySwitcherCache()
+				store: InMemorySwitcherStore()
 			)
 		}
 	}

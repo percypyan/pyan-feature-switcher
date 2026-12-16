@@ -12,10 +12,6 @@ import Logging
 /// A switcher that assigns feature states randomly based on
 /// configurable probabilities.
 ///
-/// Once a state is randomly selected for a feature, it is persisted
-/// in the provided ``SwitcherCache`` so subsequent launches return
-/// the same value.
-///
 /// ```swift
 /// let switcher = RandomSwitcher()
 ///     .probabilities(for: OnboardingFlow.self, [
@@ -26,49 +22,72 @@ import Logging
 /// ```
 ///
 /// States without explicit probabilities share the remaining
-/// probability equally.
+/// probability equally. When every state has one and they sum below
+/// `1.0`, the rest resolves to the state's ``FeatureState/default``.
+///
+/// The first time a feature resolves, the switcher draws its **bucket**:
+/// a number in `0..<1`, persisted in the ``SwitcherStore`` and never
+/// drawn again. Every launch maps that bucket through the current
+/// distribution, whose states take contiguous intervals laid end to end
+/// in the case order of the feature's `State`. A user keeps their state
+/// while the distribution holds, and changing a share only moves the
+/// users whose bucket falls between the old and the new boundary.
+///
+/// Because the interval order is the case order:
+/// - A transfer between two adjacent cases only moves the users at their
+///   shared boundary; any other transfer shifts the cases in between.
+///   Place the reservoir case, the one others take their share from,
+///   next to the cases expected to grow: with three cases, in the middle.
+///   With more, only the reservoir's two neighbours grow without shifting
+///   others.
+/// - Reordering cases moves users: append new cases at the end of the enum.
+/// - Configure every state explicitly: otherwise adding a case changes the
+///   share of the unconfigured ones, and moves their users.
+///
+/// A stored bucket outside `0..<1` is drawn again. When the store fails
+/// to read or write a feature's bucket, the feature takes its default
+/// state for the launch, and its stored bucket stays as it was.
 public final class RandomSwitcher: FeatureSwitcher {
-	private let cache: SwitcherCache
-	private let cacheFilters: Set<String>
-	private let randomGenerator: @Sendable (ClosedRange<Double>) -> Double
+	/// How far above `1` a sum of probabilities may round.
+	private static let probabilitySumTolerance = 1e-9
+
+	private let store: SwitcherStore
+	private let randomGenerator: @Sendable (Range<Double>) -> Double
 
 	private let probabilitiesConfiguration = Mutex<[String: [String: Double]]>([:])
 
 	/// Creates a random switcher.
-	/// - Parameter cache: The cache used to persist assigned states.
-	///   Defaults to ``UserDefaultsSwitcherCache`` on Apple platforms.
+	/// - Parameter store: The store that keeps each feature's bucket.
+	///   Defaults to ``UserDefaultsSwitcherStore`` on Apple platforms.
 	#if canImport(Darwin)
-	public init(cache: SwitcherCache = UserDefaultsSwitcherCache()) {
-		self.cache = cache
-		self.cacheFilters = []
+	public init(store: SwitcherStore = UserDefaultsSwitcherStore()) {
+		self.store = store
 		self.randomGenerator = Double.random
 	}
 	#else
-	public init(cache: SwitcherCache) {
-		self.cache = cache
-		self.cacheFilters = []
+	public init(store: SwitcherStore) {
+		self.store = store
 		self.randomGenerator = Double.random
 	}
 	#endif
 
 	internal init(
-		cache: SwitcherCache = InMemorySwitcherCache(),
-		cacheFilters: Set<String> = [],
-		randomGenerator: @escaping @Sendable (ClosedRange<Double>) -> Double
+		store: SwitcherStore = InMemorySwitcherStore(),
+		randomGenerator: @escaping @Sendable (Range<Double>) -> Double
 	) {
-		self.cache = cache
-		self.cacheFilters = cacheFilters
+		self.store = store
 		self.randomGenerator = randomGenerator
 	}
 
 	/// Configures the probability distribution for a feature's states.
 	///
-	/// The sum of all probabilities must not exceed `1.0`. Any remaining
-	/// probability is distributed equally among unconfigured states.
+	/// Any remaining probability is distributed equally among unconfigured
+	/// states. When every state is configured, the remaining range resolves
+	/// to the state's ``FeatureState/default``.
 	///
-	/// > notice: If the cumulated probabilities exceed `1.0`, this is **undefined behavior**. You
-	/// can usually expect the probabilities to be added sequentially and ignored once you
-	/// reached or exceeded `1.0`.
+	/// > Important: Each probability must lie within `0...1`, and their sum
+	/// must not exceed `1.0`. Otherwise an assertion fails in Debug, and the
+	/// resolved states are unspecified in Release.
 	///
 	/// - Parameters:
 	///   - featureType: The ``Feature`` type.
@@ -87,59 +106,71 @@ public final class RandomSwitcher: FeatureSwitcher {
 		var states: [String: any FeatureState] = [:]
 
 		for featureType in features {
-			// Always use memory if available
-			if let inMemory = cache.load(for: featureType, with: cacheFilters) {
-				states[featureType.identifier] = inMemory
-				continue
-			}
-
-			let random = randomGenerator(0...1)
-
-			let definedProba = probabilitiesConfiguration.withLock { $0[featureType.identifier] } ?? [:]
-			let totalStateCount = featureType.stateType.allCases.count
-			let totalDefinedProba = definedProba.values.reduce(0.0, { min(1, $0 + $1) })
-			let undefinedCount = totalStateCount - definedProba.count
-			let defaultProbability = undefinedCount == 0 ? 0 : (1.0 - totalDefinedProba) / Double(undefinedCount)
-
-			var threshold = 0.0
-			for state in featureType.stateType.allCases {
-				guard let state = state as? any FeatureState else { continue }
-				threshold += definedProba[state.identifier] ?? defaultProbability
-				if random < threshold {
-					states[featureType.identifier] = state
-					// We do not want to pick different state at execution
-					cache.persist(state, key: featureType, with: cacheFilters)
-					break
-				}
-			}
+			states[featureType.identifier] = try? state(of: featureType)
 		}
 
 		return states
+	}
+
+	/// Resolves a feature through its bucket, or throws the error of a store that failed to keep it.
+	/// - Parameter onInvalidBucket: Called when the stored bucket lies outside `0..<1`, before it is drawn again.
+	func state(of featureType: any Feature.Type, onInvalidBucket: () -> Void = {}) throws -> any FeatureState {
+		if let bucket = try store.loadBucket(for: featureType) {
+			if (0..<1).contains(bucket) {
+				return state(of: featureType, at: bucket)
+			}
+			onInvalidBucket()
+		}
+		return state(of: featureType, at: try drawBucket(for: featureType))
+	}
+
+	private func drawBucket(for featureType: any Feature.Type) throws -> Double {
+		let bucket = randomGenerator(0..<1)
+		try store.persistBucket(bucket, for: featureType)
+		return bucket
+	}
+
+	private func state(of featureType: any Feature.Type, at bucket: Double) -> any FeatureState {
+		let definedProba = probabilitiesConfiguration.withLock { $0[featureType.identifier] } ?? [:]
+		let totalStateCount = featureType.stateType.allCases.count
+		let totalDefinedProba = min(1, definedProba.values.sorted().reduce(0, +))
+		let undefinedCount = totalStateCount - definedProba.count
+		let defaultProbability = undefinedCount == 0 ? 0 : (1.0 - totalDefinedProba) / Double(undefinedCount)
+
+		var threshold = 0.0
+		for state in featureType.stateType.allCases {
+			guard let state = state as? any FeatureState else { continue }
+			threshold += definedProba[state.identifier] ?? defaultProbability
+			if bucket < threshold {
+				return state
+			}
+		}
+		return featureType.stateType.default
 	}
 }
 
 extension RandomSwitcher {
 	@discardableResult
 	func probabilities(for identifier: String, _ probabilities: [String: Double]) -> Self {
-		probabilitiesConfiguration.withLock { $0[identifier] = [:] }
-		var total = 0.0
-		for (key, value) in probabilities {
-			total += value
-			guard total <= 1.0 else {
-				// Never set more than 1.0 for cumulated probabilities
-				assertionFailure("The union of defined cases probabilities exceed 1")
-				return self
-			}
-			probabilitiesConfiguration.withLock { $0[identifier]![key] = value }
-		}
+		assert(
+			Self.isValidDistribution(probabilities),
+			"Probabilities of \(identifier) must each lie within 0...1 and sum to at most 1"
+		)
+		probabilitiesConfiguration.withLock { $0[identifier] = probabilities }
 		return self
+	}
+
+	static func isValidDistribution(_ probabilities: [String: Double]) -> Bool {
+		let values = probabilities.values.sorted()
+		return values.allSatisfy { (0...1).contains($0) }
+			&& values.reduce(0, +) <= 1 + probabilitySumTolerance
 	}
 }
 
 extension RandomSwitcher {
 	public var logMetadata: Logger.Metadata {
 		return [
-			"cache": .string(String(describing: type(of: cache)))
+			"store": .string(String(describing: type(of: store)))
 		]
 	}
 }
