@@ -117,7 +117,7 @@ public final class ConstantFeatureManagerFactory {
 	///     .constant(DarkMode.self, enabled: false)
 	///     .multiplexed(with: existingManager)
 	///
-	/// try await manager.bootstrap()
+	/// await manager.bootstrap()
 	/// ```
 	///
 	/// - Parameter other: An existing ``FeatureManager`` whose switcher

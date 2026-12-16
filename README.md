@@ -46,7 +46,7 @@ let switcher = ConstantSwitcher()
 let manager = FeatureManager(switcher: switcher)
     .register(DarkMode.self)
 
-try await manager.bootstrap()
+await manager.bootstrap()
 
 if manager.isEnabled(DarkMode.self) {
     // Dark mode is on

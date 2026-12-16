@@ -20,7 +20,7 @@ struct FeatureManagerTests {
 			.register(UseOnboarding.self)
 			.register(ProfilePosition.self)
 
-		try await manager.bootstrap()
+		await manager.bootstrap()
 
 		#expect(spy.receivedIdentifiers == ["UseOnboarding", "ProfilePosition"])
 	}
@@ -37,11 +37,56 @@ struct FeatureManagerTests {
 		.register(UseOnboarding.self)
 		.register(ProfilePosition.self)
 
-		try await manager.bootstrap()
+		await manager.bootstrap()
 
 		#expect(manager.state(of: UseOnboarding.self) == .enabled)
 		#expect(manager.state(of: ProfilePosition.self) == .middle)
 	}
+
+	@Test("state(of:) returns the state resolved for a feature with its own identifier")
+	func stateReturnsValueForCustomIdentifier() async throws {
+		let manager = await FeatureManager(
+			switcher: ConstantSwitcher().constant(DottedIdentifierFeature.self, enabled: true)
+		)
+		.register(DottedIdentifierFeature.self)
+
+		await manager.bootstrap()
+
+		#expect(manager.isEnabled(DottedIdentifierFeature.self))
+	}
+
+	// MARK: - Misuse
+
+	// Exit tests are unavailable on the other Apple platforms.
+	#if os(macOS)
+	@Test("traps when bootstrap is called again while the first call is pending")
+	func trapsOnBootstrapDuringBootstrap() async {
+		await #expect(processExitsWith: .failure) {
+			let manager = await FeatureManager(switcher: SuspendingSwitcher()).register(UseOnboarding.self)
+			async let first: FeatureManager = manager.bootstrap()
+			await Task.yield()
+			await manager.bootstrap()
+			_ = await first
+		}
+	}
+
+	@Test("traps when a feature is registered once bootstrap has started")
+	func trapsOnRegisterAfterBootstrap() async {
+		await #expect(processExitsWith: .failure) {
+			let manager = await FeatureManager(switcher: ConstantSwitcher()).bootstrap()
+			await manager.register(UseOnboarding.self)
+		}
+	}
+
+	@Test("traps when a feature identifier is registered twice")
+	func trapsOnDuplicateRegistration() async {
+		await #expect(processExitsWith: .failure) {
+			await FeatureManager(switcher: ConstantSwitcher())
+				.register(UseOnboarding.self)
+				.register(UseOnboarding.self)
+		}
+	}
+	#endif
 
 	// MARK: - isEnabled
 
@@ -53,7 +98,7 @@ struct FeatureManagerTests {
 		)
 		.register(UseOnboarding.self)
 
-		try await manager.bootstrap()
+		await manager.bootstrap()
 
 		#expect(manager.isEnabled(UseOnboarding.self))
 	}
@@ -66,7 +111,7 @@ struct FeatureManagerTests {
 		)
 		.register(UseOnboarding.self)
 
-		try await manager.bootstrap()
+		await manager.bootstrap()
 
 		#expect(!manager.isEnabled(UseOnboarding.self))
 	}
@@ -78,7 +123,7 @@ struct FeatureManagerTests {
 		)
 		.register(UseOnboarding.self)
 
-		try await manager.bootstrap()
+		await manager.bootstrap()
 
 		#expect(!manager.isEnabled(UseOnboarding.self))
 	}
@@ -101,7 +146,7 @@ struct FeatureManagerTests {
 			"ProfilePosition": "<unknown>"
 		])
 
-		try await manager.bootstrap()
+		await manager.bootstrap()
 
 		#expect(manager.logMetadata == [
 			"UseOnboarding": "<none>",
@@ -135,7 +180,7 @@ struct FeatureManagerTests {
 			]
 		])
 
-		try await manager.bootstrap()
+		await manager.bootstrap()
 
 		#expect(manager.logCompleteMetadata == [
 			"isReady": "true",
@@ -159,3 +204,13 @@ struct FeatureManagerTests {
 		}())
 	}
 }
+
+#if os(macOS)
+/// Keeps bootstrap pending long enough for a second call to overlap it.
+private struct SuspendingSwitcher: FeatureSwitcher {
+	func generateState(for features: [any Feature.Type]) async -> [String: any FeatureState] {
+		try? await Task.sleep(for: .seconds(1))
+		return [:]
+	}
+}
+#endif

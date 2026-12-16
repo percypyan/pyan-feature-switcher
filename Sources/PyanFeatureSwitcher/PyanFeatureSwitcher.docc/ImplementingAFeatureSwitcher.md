@@ -18,7 +18,7 @@ shows how to implement your own ``FeatureSwitcher``.
 public protocol FeatureSwitcher: Sendable {
     func generateState(
         for features: [any Feature.Type]
-    ) async throws -> [String: any FeatureState]
+    ) async -> [String: any FeatureState]
 
     var logMetadata: Logger.Metadata { get }
 }
@@ -41,6 +41,10 @@ types and must return a dictionary that maps each feature's
 - **Omitting a feature is allowed.** If you don't return a key for a
   given feature, ``FeatureManager/state(of:)`` will return its
   state's default.
+- **Never fail.** Resolution has no error path: handle the errors of
+  the work you rely on, and leave out the features you cannot resolve.
+  To let the app log those fallbacks, take a handler as
+  ``FileSwitcher/Options`` does.
 
 ## Example: Remote Configuration Switcher
 
@@ -58,11 +62,14 @@ struct RemoteSwitcher: FeatureSwitcher {
 
     func generateState(
         for features: [any Feature.Type]
-    ) async throws -> [String: any FeatureState] {
-        let (data, _) = try await session.data(from: url)
-        let payload = try JSONDecoder().decode(
-            [String: String].self, from: data
-        )
+    ) async -> [String: any FeatureState] {
+        guard let (data, _) = try? await session.data(from: url),
+              let payload = try? JSONDecoder().decode(
+                  [String: String].self, from: data
+              )
+        else {
+            return [:] // Every feature takes its default
+        }
 
         var states: [String: any FeatureState] = [:]
         for feature in features {
@@ -86,7 +93,7 @@ let manager = FeatureManager(
 .register(DarkMode.self)
 .register(OnboardingFlow.self)
 
-try await manager.bootstrap()
+await manager.bootstrap()
 ```
 
 ## Resolving States from Feature Metadata

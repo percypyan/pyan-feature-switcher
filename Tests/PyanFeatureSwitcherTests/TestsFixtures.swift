@@ -44,7 +44,7 @@ enum DottedIdentifierFeature: Feature {
 final class SpyFeatureSwitcher: FeatureSwitcher {
 	nonisolated(unsafe) var receivedIdentifiers: [String] = []
 
-	func generateState(for features: [any Feature.Type]) async throws -> [String: any FeatureState] {
+	func generateState(for features: [any Feature.Type]) async -> [String: any FeatureState] {
 		receivedIdentifiers = features.map({ $0.identifier })
 		return [:]
 	}

@@ -36,12 +36,12 @@ public struct MultiplexSwitcher: FeatureSwitcher {
 		self.switchers = switchers
 	}
 
-	public func generateState(for features: [any Feature.Type]) async throws -> [String: any FeatureState] {
+	public func generateState(for features: [any Feature.Type]) async -> [String: any FeatureState] {
 		var states: [String: any FeatureState] = [:]
 
 		for switcher in switchers {
 			// Later takes precedence
-			states.merge(try await switcher.generateState(for: features), uniquingKeysWith: { $1 })
+			states.merge(await switcher.generateState(for: features), uniquingKeysWith: { $1 })
 		}
 
 		return states

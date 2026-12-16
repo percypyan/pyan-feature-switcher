@@ -22,7 +22,7 @@ struct FeatureSwitcherMultiplexTests {
 
 		let multiplexed = MultiplexSwitcher(switchers: [first, second])
 
-		let states = try await multiplexed.generateState(
+		let states = await multiplexed.generateState(
 			for: [UseOnboarding.self, ProfilePosition.self]
 		)
 
@@ -39,7 +39,7 @@ struct FeatureSwitcherMultiplexTests {
 
 		let multiplexed = MultiplexSwitcher(switchers: [first, second])
 
-		let states = try await multiplexed.generateState(for: [UseOnboarding.self])
+		let states = await multiplexed.generateState(for: [UseOnboarding.self])
 
 		#expect(states["UseOnboarding"] as? BooleanState == .disabled)
 	}
@@ -55,7 +55,7 @@ struct FeatureSwitcherMultiplexTests {
 
 		let multiplexed = first.multiplex(second)
 
-		let states = try await multiplexed.generateState(
+		let states = await multiplexed.generateState(
 			for: [UseOnboarding.self, ProfilePosition.self]
 		)
 
@@ -73,7 +73,7 @@ struct FeatureSwitcherMultiplexTests {
 		// self (base) should win over argument (added)
 		let multiplexed = base.multiplex(added)
 
-		let states = try await multiplexed.generateState(for: [UseOnboarding.self])
+		let states = await multiplexed.generateState(for: [UseOnboarding.self])
 
 		#expect(states["UseOnboarding"] as? BooleanState == .disabled)
 	}
@@ -89,7 +89,7 @@ struct FeatureSwitcherMultiplexTests {
 		let top = ConstantSwitcher()
 		let multiplexed = top.multiplex(nested)
 
-		let states = try await multiplexed.generateState(
+		let states = await multiplexed.generateState(
 			for: [UseOnboarding.self, ProfilePosition.self]
 		)
 
@@ -108,7 +108,7 @@ struct FeatureSwitcherMultiplexTests {
 		let base = ConstantSwitcher()
 		let multiplexed = selfMultiplex.multiplex(base)
 
-		let states = try await multiplexed.generateState(
+		let states = await multiplexed.generateState(
 			for: [UseOnboarding.self, ProfilePosition.self]
 		)
 
@@ -132,7 +132,7 @@ struct FeatureSwitcherMultiplexTests {
 		// left is self (higher priority), right is argument (lower priority)
 		let multiplexed = left.multiplex(right)
 
-		let states = try await multiplexed.generateState(
+		let states = await multiplexed.generateState(
 			for: [UseOnboarding.self, ProfilePosition.self]
 		)
 

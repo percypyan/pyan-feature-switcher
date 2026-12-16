@@ -34,7 +34,7 @@ let switcher = ConstantSwitcher()
 let manager = FeatureManager(switcher: switcher)
     .register(DarkMode.self)
 
-try await manager.bootstrap()
+await manager.bootstrap()
 
 // 4. Query state
 if manager.isEnabled(DarkMode.self) {

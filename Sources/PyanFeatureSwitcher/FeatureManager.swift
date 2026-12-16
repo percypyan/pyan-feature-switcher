@@ -20,21 +20,23 @@ import Logging
 ///     .register(DarkMode.self)
 ///     .register(OnboardingFlow.self)
 ///
-/// try await manager.bootstrap()
+/// await manager.bootstrap()
 ///
 /// if manager.isEnabled(DarkMode.self) {
 ///     // apply dark theme
 /// }
 /// ```
 ///
-/// > Important: Call ``bootstrap()`` exactly once before querying state.
+/// > Important: Call ``bootstrap()`` exactly once, after registering every
+/// feature and before querying state.
 /// Requesting a feature state before bootstrap will cause a `precondition`
 /// failure in every build, Release included. The call order does not change
 /// from one launch to the next, so a Debug or QA run catches it.
 @Observable
 public final class FeatureManager: Sendable {
+	/// The state resolved for each registered feature, `nil` for one the switcher left out.
 	@ObservationIgnored
-	nonisolated(unsafe) private var states: [String: any FeatureState]? = nil
+	nonisolated(unsafe) private var states: [ObjectIdentifier: (any FeatureState)?]? = nil
 
 	@ObservationIgnored
 	nonisolated(unsafe) internal private(set) var features: [any Feature.Type] = []
@@ -42,8 +44,11 @@ public final class FeatureManager: Sendable {
 	/// The switcher responsible for resolving each registered feature's state during ``bootstrap()``.
 	internal let switcher: FeatureSwitcher
 
+	@ObservationIgnored
+	@MainActor private var hasStartedBootstrap = false
+
 	/// Indicates whether this manager is ready to use.
-	@MainActor public var isReady: Bool = false
+	@MainActor public private(set) var isReady: Bool = false
 	/// Mirrors ``isReady`` so it can be read safely and quickly from outside the main thread.
 	/// The duplication ensures both observability and fast thread-safety; the cost is worth it.
 	private let __isReady: Atomic<Bool> = .init(false)
@@ -56,34 +61,37 @@ public final class FeatureManager: Sendable {
 
 	/// Resolves and caches the state of every registered feature.
 	///
-	/// Must be called exactly once. Calling it a second time triggers an assertion failure.
+	/// Never fails: a feature the switcher leaves out takes its state's default.
+	/// Must be called exactly once. Calling it again, even before the first call returns,
+	/// triggers an assertion failure and does nothing.
 	/// - Returns: `self`, for chaining.
 	@discardableResult
 	@MainActor
-	public func bootstrap() async throws -> Self {
-		guard !__isReady.load(ordering: .acquiring) else {
-			assertionFailure("FeatureManager has already been bootstrapped")
+	public func bootstrap() async -> Self {
+		guard !hasStartedBootstrap else {
+			assertionFailure("FeatureManager bootstrap has already started")
 			return self
 		}
-		states = try await switcher.generateState(for: features)
-		isReady = true
-		__isReady.store(true, ordering: .releasing)
+		hasStartedBootstrap = true
+		complete(with: await switcher.generateState(for: features))
 		return self
 	}
 
 	/// Registers a feature type so its state will be resolved during ``bootstrap()``.
+	///
+	/// Registering once bootstrap has started triggers an assertion failure and does nothing.
 	/// - Parameter type: The ``Feature`` type to register.
 	/// - Returns: `self`, for chaining.
 	@discardableResult
 	@MainActor
 	public func register<F: Feature>(_ type: F.Type) -> Self {
-		guard !__isReady.load(ordering: .acquiring) else {
-			assertionFailure("FeatureManager has already been bootstrapped")
+		guard !hasStartedBootstrap else {
+			assertionFailure("FeatureManager bootstrap has already started")
 			return self
 		}
 		assert(
 			!features.contains(where: { $0.identifier == F.identifier }),
-			"Feature \(F.identifier) as already been registered"
+			"Feature \(F.identifier) has already been registered"
 		)
 		features.append(type)
 		return self
@@ -94,11 +102,11 @@ public final class FeatureManager: Sendable {
 	/// - Returns: The resolved state, or the default one.
 	public func state<F: Feature>(of feature: F.Type) -> F.State {
 		precondition(__isReady.load(ordering: .acquiring), "FeatureManager has not been bootstrapped")
-		assert(
-			features.contains { $0.identifier == F.identifier },
-			"Feature \(F.identifier) has not been registered"
-		)
-		return states?[F.identifier] as? F.State ?? .default
+		guard let state = states?[ObjectIdentifier(feature)] else {
+			assertionFailure("Feature \(F.identifier) has not been registered")
+			return .default
+		}
+		return state as? F.State ?? .default
 	}
 
 	/// Convenience for boolean features: returns `true` when the state is ``BooleanState/enabled``.
@@ -118,16 +126,10 @@ extension FeatureManager {
 	/// > Info: Logging those metadata in a background thread at the same time the manager is being
 	/// bootstrapped on the main thread is undefined behavior.
 	public var logMetadata: Logger.Metadata {
-		let isReady = __isReady.load(ordering: .acquiring)
 		var metaFeatures: Logger.Metadata = [:]
 		for feature in features {
-			metaFeatures[feature.identifier] = .string(
-				isReady
-					? (states![feature.identifier]?.identifier ?? "<none>")
-					: "<unknown>"
-			)
+			metaFeatures[feature.identifier] = .string(stateDescription(of: feature))
 		}
-
 		return metaFeatures
 	}
 
@@ -152,32 +154,44 @@ extension FeatureManager {
 			"type": .string(String(describing: type(of: switcher)))
 		].merging(switcher.logMetadata, uniquingKeysWith: { $1 }))
 
-		var metaFeatures: Logger.Metadata = [:]
-		for feature in features {
-			metaFeatures[feature.identifier] = .string(
-				states != nil
-					? (states![feature.identifier]?.identifier ?? "<none>")
-					: "<unknown>"
-			)
-		}
-		metadata["features"] = .dictionary(metaFeatures)
+		metadata["features"] = .dictionary(logMetadata)
 
 		return metadata
+	}
+
+	private func stateDescription(of feature: any Feature.Type) -> String {
+		guard __isReady.load(ordering: .acquiring), let states else {
+			return "<unknown>"
+		}
+		guard let state = states[ObjectIdentifier(feature)] ?? nil else {
+			return "<none>"
+		}
+		return state.identifier
 	}
 }
 
 extension FeatureManager {
 	@MainActor
 	internal func synchronousBootstrap() {
-		guard !__isReady.load(ordering: .acquiring) else {
-			assertionFailure("FeatureManager has already been bootstrapped")
+		guard !hasStartedBootstrap else {
+			assertionFailure("FeatureManager bootstrap has already started")
 			return
 		}
 		guard let switcher = switcher as? ConstantSwitcher else {
 			assertionFailure("Unexpected switcher type for synchronous bootstrap")
 			return
 		}
-		states = switcher.generateState(for: features)
+		hasStartedBootstrap = true
+		complete(with: switcher.generateState(for: features))
+	}
+
+	@MainActor
+	private func complete(with resolvedStates: [String: any FeatureState]) {
+		var states: [ObjectIdentifier: (any FeatureState)?] = [:]
+		for feature in features {
+			states.updateValue(resolvedStates[feature.identifier], forKey: ObjectIdentifier(feature))
+		}
+		self.states = states
 		isReady = true
 		__isReady.store(true, ordering: .releasing)
 	}

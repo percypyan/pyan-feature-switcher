@@ -317,7 +317,7 @@ let manager = FeatureManager(switcher: switcher)
     .register(DarkMode.self)
     .register(OnboardingFlow.self)
 
-try await manager.bootstrap()
+await manager.bootstrap()
 ```
 
 ## Querying State
