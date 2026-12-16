@@ -117,7 +117,7 @@ struct RemoteSwitcher: FeatureSwitcher {
     // ...
 
     var logMetadata: Logger.Metadata {
-        ["url": .string(url.absoluteString)]
+        ["host": .string(url.host() ?? "")]
     }
 }
 ```

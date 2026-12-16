@@ -28,7 +28,9 @@ import Logging
 /// ```
 ///
 /// > Important: Call ``bootstrap()`` exactly once before querying state.
-/// Requesting a feature state before bootstrap will cause a `precondition` failure.
+/// Requesting a feature state before bootstrap will cause a `precondition`
+/// failure in every build, Release included. The call order does not change
+/// from one launch to the next, so a Debug or QA run catches it.
 @Observable
 public final class FeatureManager: Sendable {
 	@ObservationIgnored

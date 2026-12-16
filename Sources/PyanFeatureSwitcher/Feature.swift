@@ -35,6 +35,6 @@ public extension Feature {
 	/// The type name, used as the default identifier.
 	static var identifier: String { String(describing: self) }
 
-	/// The metatype of the feature's state, used by switchers and caches to resolve it.
+	/// The metatype of the feature's state, used by switchers to resolve it.
 	static var stateType: State.Type { State.self }
 }
