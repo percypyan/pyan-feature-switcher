@@ -18,6 +18,11 @@ enum ProfilePosition: Feature {
 	}
 }
 
+/// Takes the key a filtered `UseOnboarding` state would get if dots were not escaped.
+enum DottedIdentifierFeature: Feature {
+	static let identifier = "Debug.UseOnboarding"
+}
+
 final class SpyFeatureSwitcher: FeatureSwitcher {
 	nonisolated(unsafe) var receivedIdentifiers: [String] = []
 
@@ -52,6 +57,22 @@ struct FailingFileSwitcherLoader: FileSwitcherLoader {
 
 	func loadData(filters: Set<String>) async throws -> Data {
 		throw LoadError.simulatedFailure
+	}
+}
+
+/// A `UserDefaults` suite of its own, wiped when created and removed when released.
+final class ThrowawayUserDefaults: UserDefaults {
+	private let suiteName: String
+
+	init() {
+		let suiteName = "PyanFeatureSwitcherTests.\(UUID().uuidString)"
+		self.suiteName = suiteName
+		super.init(suiteName: suiteName)!
+		removePersistentDomain(forName: suiteName)
+	}
+
+	deinit {
+		removePersistentDomain(forName: suiteName)
 	}
 }
 
