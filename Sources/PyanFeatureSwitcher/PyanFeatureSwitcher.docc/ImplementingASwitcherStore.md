@@ -49,6 +49,10 @@ the switcher then draws one.
 
 ## Building Keys
 
+Key every value with the feature's ``Feature/identifier``. It is the
+type name unless the feature declares one: see ``Feature`` before
+renaming a feature type.
+
 ### Handling Filters
 
 Filters allow the same feature to have **different stored states**

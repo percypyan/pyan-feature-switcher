@@ -356,6 +356,8 @@ Pass a custom store when creating a switcher:
 let switcher = RandomSwitcher(store: InMemorySwitcherStore())
 ```
 
+Stored values are keyed by ``Feature/identifier``: declare it before
+renaming a feature type, or users lose their assignment.
 
 ### Filter-Aware Storage
 

@@ -21,13 +21,24 @@ import Foundation
 /// }
 /// ```
 ///
-/// The ``identifier`` defaults to the type name and is used as the
-/// lookup key when resolving state from a ``FeatureSwitcher``.
+/// The ``identifier`` names the feature in resolved states,
+/// configuration files and ``SwitcherStore`` keys. It defaults to the
+/// type name, so renaming the type loses what the store kept for the
+/// feature, such as the bucket that assigns each user their state. Nested
+/// types such as `Checkout.NewFlow` and `Onboarding.NewFlow` also share
+/// the default. Declare the identifier to keep it apart and stable:
+///
+/// ```swift
+/// enum NewCheckoutFlow: Feature {
+///     static let identifier = "NewCheckoutFlow"
+/// }
+/// ```
 public protocol Feature: Sendable {
 	/// The type of state this feature can be in.
 	associatedtype State: FeatureState = BooleanState
 
-	/// A unique string identifying this feature.
+	/// A string identifying this feature, unique among the features of a
+	/// manager and stable across releases.
 	static var identifier: String { get }
 }
 
