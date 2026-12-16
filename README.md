@@ -23,7 +23,7 @@ Add the package dependency in your `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/percypyan/pyan-feature-switcher.git", .upToNextMinor(from: "0.3.0"))
+    .package(url: "https://github.com/percypyan/pyan-feature-switcher.git", .upToNextMinor(from: "0.4.0"))
 ]
 ```
 
