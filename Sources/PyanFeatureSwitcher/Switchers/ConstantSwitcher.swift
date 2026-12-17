@@ -60,7 +60,7 @@ extension ConstantSwitcher {
 	func constant(_ identifier: String, state: any FeatureState) -> Self {
 		return states.withLock { states in
 			guard isOverridable || states[identifier] == nil else {
-				assertionFailure("State has already been for feature \(identifier)")
+				assertionFailure("State has already been set for feature \(identifier)")
 				return self
 			}
 			states[identifier] = state
