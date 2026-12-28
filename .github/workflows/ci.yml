@@ -1,0 +1,108 @@
+name: CI
+
+# Runs on its own on main and on tags. For a pull request, start it by hand right before merging:
+# gh workflow run ci.yml --ref <branch>
+on:
+  push:
+    branches: [main]
+    tags: ["*"]
+  workflow_dispatch:
+    inputs:
+      tests:
+        description: Test on macOS and iOS
+        type: boolean
+        default: true
+      tvos:
+        description: Build for tvOS
+        type: boolean
+        default: false
+      watchos:
+        description: Build for watchOS
+        type: boolean
+        default: false
+      catalyst:
+        description: Build for Mac Catalyst
+        type: boolean
+        default: false
+      visionos:
+        description: Build for visionOS
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  SCHEME: PyanFeatureSwitcher
+
+jobs:
+  macos:
+    if: github.event_name == 'push' || inputs.tests
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+        with:
+          xcode-version: latest-stable
+      - run: swift build --build-tests -Xswiftc -warnings-as-errors
+      - run: swift test
+
+  ios:
+    if: github.event_name == 'push' || inputs.tests
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+        with:
+          xcode-version: latest-stable
+      - run: xcodebuild test -scheme "$SCHEME" -destination 'platform=iOS Simulator,name=iPhone 17'
+
+  # The package does not support Linux and Windows yet. Uncomment these jobs once it does.
+  #
+  # linux:
+  #   if: github.event_name == 'push' || inputs.tests
+  #   runs-on: ubuntu-latest
+  #   container: swift:6.2
+  #   timeout-minutes: 20
+  #   steps:
+  #     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+  #     - run: swift build --build-tests -Xswiftc -warnings-as-errors
+  #     - run: swift test
+  #
+  # windows:
+  #   if: github.event_name == 'push' || inputs.tests
+  #   runs-on: windows-latest
+  #   timeout-minutes: 40
+  #   steps:
+  #     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+  #     - uses: compnerd/gha-setup-swift@9ff1ee4c44888c5817fc14d1b257ac8cabb4935f # v0.5.1
+  #       with:
+  #         swift-version: swift-6.2.4-release
+  #         swift-build: 6.2.4-RELEASE
+  #     - run: swift build --build-tests -Xswiftc -warnings-as-errors
+  #     - run: swift test
+
+  # One machine for every platform: macOS machines are the slowest to get and the most expensive.
+  build:
+    if: github.ref_type == 'tag' && github.event_name == 'push' || inputs.tvos || inputs.watchos || inputs.catalyst || inputs.visionos
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+        with:
+          xcode-version: latest-stable
+      - name: Build for tvOS
+        if: github.event_name == 'push' || inputs.tvos
+        run: xcodebuild build -scheme "$SCHEME" -destination 'generic/platform=tvOS' CODE_SIGNING_ALLOWED=NO
+      - name: Build for watchOS
+        if: ${{ !cancelled() && (github.event_name == 'push' || inputs.watchos) }}
+        run: xcodebuild build -scheme "$SCHEME" -destination 'generic/platform=watchOS' CODE_SIGNING_ALLOWED=NO
+      - name: Build for Mac Catalyst
+        if: ${{ !cancelled() && inputs.catalyst }}
+        run: xcodebuild build -scheme "$SCHEME" -destination 'generic/platform=macOS,variant=Mac Catalyst' CODE_SIGNING_ALLOWED=NO
+      - name: Build for visionOS
+        if: ${{ !cancelled() && inputs.visionos }}
+        run: xcodebuild build -scheme "$SCHEME" -destination 'generic/platform=visionOS' CODE_SIGNING_ALLOWED=NO
