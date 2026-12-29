@@ -33,7 +33,7 @@ permissions:
   contents: read
 
 env:
-  SCHEME: PyanFeatureSwitcher
+  SCHEME: pyan-feature-switcher
 
 jobs:
   macos:

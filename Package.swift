@@ -4,7 +4,7 @@
 import PackageDescription
 
 let package = Package(
-    name: "PyanFeatureSwitcher",
+    name: "pyan-feature-switcher",
 	platforms: [
 		.iOS(.v18),
 		.macOS(.v15),
